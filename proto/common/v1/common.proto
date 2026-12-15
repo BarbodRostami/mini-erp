@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package common.v1;
+
+option go_package = "github.com/BarbodRostami/minierp/gen/go/common/v1;commonv1";
+
+// Money represents a monetary amount in minor units (e.g. rials) with an ISO 4217 currency code.
+message Money {
+  int64 amount_minor = 1;
+  string currency = 2;
+}
+
+// PageRequest is a minimal pagination request.
+message PageRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+// PageResponse is a minimal pagination response.
+message PageResponse {
+  string next_page_token = 1;
+}
