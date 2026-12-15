@@ -1,0 +1,111 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"os"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/reflection"
+)
+
+const (
+	// DefaultGRPCAddr is used when LEDGER_GRPC_ADDR is unset or empty.
+	DefaultGRPCAddr = ":18081"
+	// GRPCAddrEnv overrides the ledger gRPC listen address.
+	GRPCAddrEnv = "LEDGER_GRPC_ADDR"
+
+	shutdownTimeout = 5 * time.Second
+)
+
+// Config holds the ledger runtime configuration.
+type Config struct {
+	GRPCAddr string
+}
+
+// LoadConfig reads ledger configuration from the environment.
+func LoadConfig() Config {
+	addr := os.Getenv(GRPCAddrEnv)
+	if addr == "" {
+		addr = DefaultGRPCAddr
+	}
+	return Config{GRPCAddr: addr}
+}
+
+// App wraps the ledger gRPC server and lifecycle.
+type App struct {
+	addr   string
+	server *grpc.Server
+	logger *slog.Logger
+}
+
+// New creates a ledger App with the given config and logger.
+func New(cfg Config, logger *slog.Logger) *App {
+	if cfg.GRPCAddr == "" {
+		cfg.GRPCAddr = DefaultGRPCAddr
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+
+	srv := grpc.NewServer()
+
+	healthSrv := health.NewServer()
+	healthSrv.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
+	healthpb.RegisterHealthServer(srv, healthSrv)
+	reflection.Register(srv)
+
+	return &App{
+		addr:   cfg.GRPCAddr,
+		server: srv,
+		logger: logger,
+	}
+}
+
+// Run serves gRPC until ctx is canceled, then shuts down gracefully.
+func (a *App) Run(ctx context.Context) error {
+	lis, err := net.Listen("tcp", a.addr)
+	if err != nil {
+		return err
+	}
+	return a.serve(ctx, lis)
+}
+
+func (a *App) serve(ctx context.Context, lis net.Listener) error {
+	errCh := make(chan error, 1)
+	go func() {
+		a.logger.Info("ledger gRPC server listening", "addr", lis.Addr().String())
+		errCh <- a.server.Serve(lis)
+	}()
+
+	select {
+	case err := <-errCh:
+		if errors.Is(err, grpc.ErrServerStopped) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		a.logger.Info("ledger shutting down")
+		done := make(chan struct{})
+		go func() {
+			a.server.GracefulStop()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(shutdownTimeout):
+			a.logger.Warn("graceful shutdown timed out; forcing stop")
+			a.server.Stop()
+		}
+		err := <-errCh
+		if err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			return err
+		}
+		return nil
+	}
+}
