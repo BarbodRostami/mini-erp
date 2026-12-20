@@ -1,0 +1,9 @@
+.git
+.github
+.gitignore
+.env
+.env.*
+deploy
+docs
+web
+*.md
