@@ -1,4 +1,4 @@
-// Package authcontroller exposes the gateway authentication HTTP endpoints.
+// Package authcontroller نقاط انتهایی HTTP احراز هویت gateway را ارائه می‌کند.
 package authcontroller
 
 import (
@@ -26,13 +26,13 @@ type Service interface {
 	ChangePassword(ctx context.Context, userID, currentSessionID uuid.UUID, currentPassword, newPassword string) error
 }
 
-// Handler serves authentication endpoints.
+// Handler نقاط انتهایی احراز هویت را سرو می‌کند.
 type Handler struct {
 	service  Service
 	validate *validator.Validate
 }
 
-// New creates an auth Handler.
+// New یک Handler احراز هویت می‌سازد.
 func New(service Service) *Handler {
 	return &Handler{
 		service:  service,
@@ -81,7 +81,7 @@ type statusResponse struct {
 	Status string `json:"status"`
 }
 
-// Login handles POST /v1/auth/login.
+// Login درخواست POST /v1/auth/login را مدیریت می‌کند.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
 	if !decodeJSON(w, r, &req) {

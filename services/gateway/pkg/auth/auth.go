@@ -1,5 +1,5 @@
-// Package auth implements gateway authentication: password login, session
-// creation, access token issuance and the initial admin seed.
+// Package auth احراز هویت gateway را پیاده‌سازی می‌کند: ورود با رمز عبور، ایجاد
+// نشست، صدور توکن دسترسی و مقداردهی اولیه کاربر مدیر.
 package auth
 
 import (
@@ -20,20 +20,20 @@ import (
 )
 
 const (
-	// DefaultAccessTokenTTL is the default lifetime of access tokens.
+	// DefaultAccessTokenTTL عمر پیش‌فرض توکن‌های دسترسی است.
 	DefaultAccessTokenTTL = 15 * time.Minute
-	// DefaultRefreshTokenTTL is the default lifetime of refresh tokens.
+	// DefaultRefreshTokenTTL عمر پیش‌فرض توکن‌های تازه‌سازی است.
 	DefaultRefreshTokenTTL = 7 * 24 * time.Hour
 
 	refreshTokenBytes = 32
 )
 
 var (
-	// ErrInvalidCredentials is returned when the username does not exist or
-	// the password does not match.
+	// ErrInvalidCredentials وقتی نام کاربری وجود نداشته باشد یا رمز عبور مطابقت
+	// نداشته باشد برگردانده می‌شود.
 	ErrInvalidCredentials = errors.New("auth: invalid credentials")
-	// ErrInactiveUser is returned when the credentials are valid but the user
-	// account is disabled.
+	// ErrInactiveUser وقتی اطلاعات ورود درست باشد اما حساب کاربر غیرفعال باشد
+	// برگردانده می‌شود.
 	ErrInactiveUser = errors.New("auth: inactive user")
 	// ErrInvalidRefreshToken برای توکن تازه‌سازی نامعتبر، ناموجود، باطل‌شده،
 	// منقضی یا متعلق به کاربر غیرفعال است.
@@ -43,7 +43,7 @@ var (
 	ErrInvalidCurrentPassword = errors.New("auth: invalid current password")
 )
 
-// LoginResult is the outcome of a successful login.
+// LoginResult نتیجه یک ورود موفق است.
 type LoginResult struct {
 	AccessToken  string
 	RefreshToken string
@@ -66,8 +66,8 @@ type service struct {
 	now        func() time.Time
 }
 
-// NewService creates a Service backed by store and signer. refreshTTL must be
-// positive.
+// NewService یک Service مبتنی بر store و signer می‌سازد. refreshTTL باید
+// مثبت باشد.
 func NewService(store authstore.Store, signer *Signer, refreshTTL time.Duration) (Service, error) {
 	if store == nil {
 		return nil, errors.New("auth: nil store")
@@ -86,8 +86,8 @@ func NewService(store authstore.Store, signer *Signer, refreshTTL time.Duration)
 	}, nil
 }
 
-// Login normalizes the username, verifies the argon2id password hash, creates a
-// session with a hashed refresh token and issues an EdDSA access token.
+// Login نام کاربری را نرمال‌سازی می‌کند، هش رمز argon2id را بررسی می‌کند، نشستی
+// با توکن تازه‌سازی هش‌شده می‌سازد و یک توکن دسترسی EdDSA صادر می‌کند.
 func (s *service) Login(ctx context.Context, username, password string) (LoginResult, error) {
 	normalized := normalizeUsername(username)
 
@@ -127,8 +127,7 @@ func (s *service) Login(ctx context.Context, username, password string) (LoginRe
 
 	accessToken, err := s.signer.IssueAccessToken(user, session.ID)
 	if err != nil {
-		// Best-effort cleanup so a signing failure does not leave an unusable
-		// session behind.
+		// پاک‌سازی تلاش‌بهینه تا خطای امضا نشست بلااستفاده باقی نگذارد.
 		_ = s.store.RevokeSession(context.WithoutCancel(ctx), session.ID)
 		return LoginResult{}, fmt.Errorf("auth: issue access token: %w", err)
 	}
@@ -159,9 +158,9 @@ func normalizeUsername(username string) string {
 	return strings.ToLower(strings.TrimSpace(username))
 }
 
-// EnsureAdmin creates an active admin user when no user with username exists.
-// If a user already exists it is left untouched, making the call idempotent.
-// The password is hashed before storage and is never logged.
+// EnsureAdmin وقتی کاربری با این نام کاربری وجود ندارد یک کاربر مدیر فعال
+// می‌سازد. اگر کاربر از قبل وجود داشته باشد دست‌نخورده می‌ماند تا فراخوانی
+// idempotent باشد. رمز عبور قبل از ذخیره هش می‌شود و هرگز لاگ نمی‌شود.
 func EnsureAdmin(ctx context.Context, store authstore.Store, username, password, displayName string) error {
 	if store == nil {
 		return errors.New("auth: nil store")
@@ -179,7 +178,7 @@ func EnsureAdmin(ctx context.Context, store authstore.Store, username, password,
 	case err == nil:
 		return nil
 	case errors.Is(err, authstore.ErrNotFound):
-		// The admin does not exist yet; create it below.
+		// مدیر هنوز وجود ندارد؛ پایین‌تر ساخته می‌شود.
 	default:
 		return fmt.Errorf("auth: lookup admin user: %w", err)
 	}
@@ -198,7 +197,7 @@ func EnsureAdmin(ctx context.Context, store authstore.Store, username, password,
 	})
 	if err != nil {
 		if errors.Is(err, authstore.ErrConflict) {
-			// Another instance created the admin concurrently.
+			// نمونه دیگری مدیر را هم‌زمان ساخته است.
 			return nil
 		}
 		return fmt.Errorf("auth: create admin user: %w", err)

@@ -9,7 +9,7 @@ import (
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/requestid"
 )
 
-// Error is a catalog error with its HTTP status and optional per-field errors.
+// Error یک خطای کاتالوگ با وضعیت HTTP و خطاهای اختیاری هر فیلد است.
 type Error struct {
 	Code    Code
 	Status  int
@@ -18,8 +18,8 @@ type Error struct {
 	cause   error
 }
 
-// Error implements the error interface. The wrapped cause is only for logs and
-// is never included in HTTP responses.
+// Error رابط error را پیاده‌سازی می‌کند. علت پوشانده‌شده فقط برای لاگ است و
+// هرگز در پاسخ HTTP قرار نمی‌گیرد.
 func (e *Error) Error() string {
 	if e == nil {
 		return ""
@@ -30,7 +30,7 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("xerror: %s (%d)", e.Code, e.Status)
 }
 
-// Unwrap returns the wrapped cause, if any.
+// Unwrap علت پوشانده‌شده را در صورت وجود برمی‌گرداند.
 func (e *Error) Unwrap() error {
 	if e == nil {
 		return nil
@@ -38,7 +38,7 @@ func (e *Error) Unwrap() error {
 	return e.cause
 }
 
-// New builds an error from the catalog for code.
+// New یک خطا از کاتالوگ برای کد می‌سازد.
 func New(code Code) *Error {
 	return &Error{
 		Code:    code,
@@ -47,10 +47,10 @@ func New(code Code) *Error {
 	}
 }
 
-// BadRequest returns a 400 Bad Request error.
+// BadRequest یک خطای 400 Bad Request برمی‌گرداند.
 func BadRequest() *Error { return New(CodeBadRequest) }
 
-// Validation returns a 400 validation error with per-field Persian messages.
+// Validation یک خطای اعتبارسنجی 400 با پیام‌های فارسی هر فیلد برمی‌گرداند.
 func Validation(fields map[string]string) *Error {
 	e := New(CodeValidation)
 	e.Fields = fields
@@ -60,22 +60,22 @@ func Validation(fields map[string]string) *Error {
 // InvalidCurrentPassword یک خطای 400 برای رمز عبور فعلی نادرست برمی‌گرداند.
 func InvalidCurrentPassword() *Error { return New(CodeInvalidCurrentPassword) }
 
-// Unauthorized returns a 401 Unauthorized error.
+// Unauthorized یک خطای 401 Unauthorized برمی‌گرداند.
 func Unauthorized() *Error { return New(CodeUnauthorized) }
 
-// Forbidden returns a 403 Forbidden error.
+// Forbidden یک خطای 403 Forbidden برمی‌گرداند.
 func Forbidden() *Error { return New(CodeForbidden) }
 
-// NotFound returns a 404 Not Found error.
+// NotFound یک خطای 404 Not Found برمی‌گرداند.
 func NotFound() *Error { return New(CodeNotFound) }
 
-// MethodNotAllowed returns a 405 Method Not Allowed error.
+// MethodNotAllowed یک خطای 405 Method Not Allowed برمی‌گرداند.
 func MethodNotAllowed() *Error { return New(CodeMethodNotAllowed) }
 
-// Conflict returns a 409 Conflict error.
+// Conflict یک خطای 409 Conflict برمی‌گرداند.
 func Conflict() *Error { return New(CodeConflict) }
 
-// Internal returns a 500 Internal Server Error wrapping cause for logs.
+// Internal یک خطای 500 Internal Server Error با علت پوشانده‌شده برای لاگ برمی‌گرداند.
 func Internal(cause error) *Error {
 	e := New(CodeInternal)
 	e.cause = cause
@@ -90,9 +90,9 @@ type response struct {
 	RequestID string            `json:"request_id"`
 }
 
-// Write sends the unified JSON error envelope for err. Anything that is not an
-// *Error is treated as an internal error, so raw Go/SQL error text never leaks
-// to clients. Status and message always come from the xerror catalog.
+// Write پاکت یکپارچه خطای JSON را برای err ارسال می‌کند. هر چیزی که *Error نباشد
+// خطای داخلی محسوب می‌شود تا متن خام خطای Go/SQL هرگز به کلاینت نشت نکند.
+// وضعیت و پیام همیشه از کاتالوگ xerror می‌آیند.
 func Write(w http.ResponseWriter, r *http.Request, err error) {
 	var xe *Error
 	if !errors.As(err, &xe) || xe == nil {
