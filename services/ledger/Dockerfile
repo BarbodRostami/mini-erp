@@ -1,5 +1,6 @@
 FROM golang:1.27-alpine AS build
 WORKDIR /src/services/ledger
+COPY gen/go /src/gen/go
 COPY services/ledger/go.mod services/ledger/go.sum ./
 RUN go mod download
 COPY services/ledger/ ./
