@@ -20,6 +20,8 @@ const (
 	DefaultHTTPAddr = ":18080"
 	// HTTPAddrEnv overrides the gateway HTTP listen address.
 	HTTPAddrEnv = "GATEWAY_HTTP_ADDR"
+	// DatabaseURLEnv holds the PostgreSQL connection URL for the gateway.
+	DatabaseURLEnv = "DATABASE_URL"
 
 	shutdownTimeout   = 5 * time.Second
 	readHeaderTimeout = 5 * time.Second
@@ -27,7 +29,8 @@ const (
 
 // Config holds the gateway runtime configuration.
 type Config struct {
-	HTTPAddr string
+	HTTPAddr    string
+	DatabaseURL string
 }
 
 // LoadConfig reads gateway configuration from the environment.
@@ -36,7 +39,10 @@ func LoadConfig() Config {
 	if addr == "" {
 		addr = DefaultHTTPAddr
 	}
-	return Config{HTTPAddr: addr}
+	return Config{
+		HTTPAddr:    addr,
+		DatabaseURL: os.Getenv(DatabaseURLEnv),
+	}
 }
 
 // App wraps the gateway HTTP handler and server lifecycle.

@@ -17,13 +17,24 @@ import (
 
 func TestLoadConfig(t *testing.T) {
 	t.Setenv(HTTPAddrEnv, "")
-	if got := LoadConfig().HTTPAddr; got != DefaultHTTPAddr {
-		t.Fatalf("expected default addr %q, got %q", DefaultHTTPAddr, got)
+	t.Setenv(DatabaseURLEnv, "")
+	cfg := LoadConfig()
+	if cfg.HTTPAddr != DefaultHTTPAddr {
+		t.Fatalf("expected default addr %q, got %q", DefaultHTTPAddr, cfg.HTTPAddr)
+	}
+	if cfg.DatabaseURL != "" {
+		t.Fatalf("expected empty database URL, got %q", cfg.DatabaseURL)
 	}
 
+	const dsn = "postgres://minierp:minierp_dev_password@localhost:5432/minierp?sslmode=disable"
 	t.Setenv(HTTPAddrEnv, "127.0.0.1:19090")
-	if got := LoadConfig().HTTPAddr; got != "127.0.0.1:19090" {
-		t.Fatalf("expected env addr, got %q", got)
+	t.Setenv(DatabaseURLEnv, dsn)
+	cfg = LoadConfig()
+	if cfg.HTTPAddr != "127.0.0.1:19090" {
+		t.Fatalf("expected env addr, got %q", cfg.HTTPAddr)
+	}
+	if cfg.DatabaseURL != dsn {
+		t.Fatalf("expected env database URL %q, got %q", dsn, cfg.DatabaseURL)
 	}
 }
 
