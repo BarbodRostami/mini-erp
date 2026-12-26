@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -132,6 +133,63 @@ func (s *fakeAuthStore) RevokeUserSessionsExcept(_ context.Context, userID, exce
 		}
 	}
 	return nil
+}
+
+func (s *fakeAuthStore) ListUsers(_ context.Context, limit, offset int) ([]authstore.User, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	users := make([]authstore.User, 0, len(s.users))
+	for _, user := range s.users {
+		users = append(users, user)
+	}
+	sort.Slice(users, func(i, j int) bool {
+		if !users[i].CreatedAt.Equal(users[j].CreatedAt) {
+			return users[i].CreatedAt.Before(users[j].CreatedAt)
+		}
+		return users[i].ID.String() < users[j].ID.String()
+	})
+	if offset >= len(users) {
+		return []authstore.User{}, nil
+	}
+	users = users[offset:]
+	if len(users) > limit {
+		users = users[:limit]
+	}
+	return users, nil
+}
+
+func (s *fakeAuthStore) CreateUser(_ context.Context, user authstore.User) (authstore.User, error) {
+	for _, existing := range s.users {
+		if existing.Username == user.Username {
+			return authstore.User{}, authstore.ErrConflict
+		}
+	}
+	user.ID = uuid.New()
+	now := time.Now().UTC()
+	user.CreatedAt = now
+	user.UpdatedAt = now
+	s.users[user.ID] = user
+	return user, nil
+}
+
+func (s *fakeAuthStore) UpdateUser(_ context.Context, id uuid.UUID, displayName, role string, isActive bool) (authstore.User, error) {
+	user, ok := s.users[id]
+	if !ok {
+		return authstore.User{}, authstore.ErrNotFound
+	}
+	user.DisplayName = displayName
+	user.Role = role
+	user.IsActive = isActive
+	user.UpdatedAt = time.Now().UTC()
+	s.users[id] = user
+	return user, nil
 }
 
 func newTestApp(t *testing.T, cfg Config, logger *slog.Logger) *App {
@@ -841,5 +899,146 @@ func TestChangePasswordFlow(t *testing.T) {
 		`{"username":"admin","password":"newsecret456"}`, "", "pass-login-new")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("login with new password status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestUsersRoutesRBACAndAdminFlow(t *testing.T) {
+	now := time.Now().UTC()
+	hash, err := passwordhash.Hash("secret123")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	admin := authstore.User{
+		ID:           uuid.New(),
+		Username:     "admin",
+		PasswordHash: hash,
+		DisplayName:  "Administrator",
+		Role:         authstore.RoleAdmin,
+		IsActive:     true,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	viewer := authstore.User{
+		ID:           uuid.New(),
+		Username:     "viewer",
+		PasswordHash: hash,
+		DisplayName:  "Viewer",
+		Role:         authstore.RoleViewer,
+		IsActive:     true,
+		CreatedAt:    now.Add(time.Second),
+		UpdatedAt:    now.Add(time.Second),
+	}
+	store := newFakeAuthStore()
+	store.users[admin.ID] = admin
+	store.users[viewer.ID] = viewer
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a, _ := newTestAppWithDeps(t, Config{}, store, logger)
+	handler := a.Handler()
+
+	adminTokens := loginForTest(t, handler, "admin", "secret123", "users-login-admin")
+	viewerTokens := loginForTest(t, handler, "viewer", "secret123", "users-login-viewer")
+	createBody := `{"username":"  Accountant ","password":"newpass123","display_name":"Accountant","role":"accountant"}`
+
+	rec := doJSONRequest(t, handler, http.MethodGet, "/v1/users", "", "", "users-noauth")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("list without token status = %d, want 401: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSONRequest(t, handler, http.MethodGet, "/v1/users", "", viewerTokens.AccessToken, "users-viewer")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("list as viewer status = %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+	var env testEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode forbidden envelope: %v", err)
+	}
+	if env.Success || env.Code != http.StatusForbidden || env.RequestID != "users-viewer" ||
+		env.Message != xerror.Message(xerror.CodeForbidden) {
+		t.Fatalf("unexpected forbidden envelope: %+v", env)
+	}
+
+	rec = doJSONRequest(t, handler, http.MethodPost, "/v1/users", createBody, viewerTokens.AccessToken, "users-viewer-create")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("create as viewer status = %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSONRequest(t, handler, http.MethodGet, "/v1/users?limit=1&offset=0", "", adminTokens.AccessToken, "users-list")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list as admin status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var list struct {
+		Items []struct {
+			ID          string `json:"id"`
+			Username    string `json:"username"`
+			DisplayName string `json:"display_name"`
+			Role        string `json:"role"`
+			IsActive    bool   `json:"is_active"`
+			CreatedAt   string `json:"created_at"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if len(list.Items) != 1 || list.Items[0].ID != admin.ID.String() || list.Items[0].Role != authstore.RoleAdmin {
+		t.Fatalf("unexpected limited list: %+v", list.Items)
+	}
+	if strings.Contains(rec.Body.String(), "password_hash") || strings.Contains(rec.Body.String(), hash) {
+		t.Fatalf("list leaked password hash: %s", rec.Body.String())
+	}
+
+	rec = doJSONRequest(t, handler, http.MethodPost, "/v1/users", createBody, adminTokens.AccessToken, "users-create")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create as admin status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		ID          string `json:"id"`
+		Username    string `json:"username"`
+		DisplayName string `json:"display_name"`
+		Role        string `json:"role"`
+		IsActive    bool   `json:"is_active"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode created user: %v", err)
+	}
+	if created.ID == "" || created.Username != "accountant" || created.Role != authstore.RoleAccountant || !created.IsActive {
+		t.Fatalf("unexpected created user: %+v", created)
+	}
+	if strings.Contains(rec.Body.String(), "password_hash") || strings.Contains(rec.Body.String(), "newpass123") || strings.Contains(rec.Body.String(), hash) {
+		t.Fatalf("create leaked password data: %s", rec.Body.String())
+	}
+
+	loginForTest(t, handler, "accountant", "newpass123", "users-login-accountant")
+
+	rec = doJSONRequest(t, handler, http.MethodPost, "/v1/users", createBody, adminTokens.AccessToken, "users-create-conflict")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate create status = %d, want 409: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSONRequest(t, handler, http.MethodPatch, "/v1/users/"+admin.ID.String(), `{"is_active":false}`, adminTokens.AccessToken, "users-self-off")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("self deactivate status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSONRequest(t, handler, http.MethodPatch, "/v1/users/"+created.ID,
+		`{"display_name":"Updated Accountant","role":"viewer","is_active":false}`, adminTokens.AccessToken, "users-update")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update as admin status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var updated struct {
+		DisplayName string `json:"display_name"`
+		Role        string `json:"role"`
+		IsActive    bool   `json:"is_active"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("decode updated user: %v", err)
+	}
+	if updated.DisplayName != "Updated Accountant" || updated.Role != authstore.RoleViewer || updated.IsActive {
+		t.Fatalf("unexpected updated user: %+v", updated)
+	}
+
+	rec = doJSONRequest(t, handler, http.MethodPost, "/v1/auth/login",
+		`{"username":"accountant","password":"newpass123"}`, "", "users-login-inactive")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("login after deactivation status = %d, want 403: %s", rec.Code, rec.Body.String())
 	}
 }

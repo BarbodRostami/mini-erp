@@ -15,6 +15,7 @@ import (
 
 	authcontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/auth_controller"
 	"github.com/BarbodRostami/minierp/services/gateway/controllers/middlewares"
+	usercontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/user_controller"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/auth"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/authstore"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/requestid"
@@ -154,6 +155,7 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, logger *slog.Lo
 		return nil, fmt.Errorf("app: create auth service: %w", err)
 	}
 	authHandler := authcontroller.New(authService)
+	userHandler := usercontroller.New(store)
 
 	r := chi.NewRouter()
 	r.Use(requestid.Middleware)
@@ -174,6 +176,14 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, logger *slog.Lo
 	r.With(authMiddleware).Get("/v1/me", authHandler.Me)
 	r.With(authMiddleware).Post("/v1/auth/logout", authHandler.Logout)
 	r.With(authMiddleware).Put("/v1/me/password", authHandler.ChangePassword)
+
+	adminOnly := []func(http.Handler) http.Handler{
+		authMiddleware,
+		middlewares.RequireRole(authstore.RoleAdmin),
+	}
+	r.With(adminOnly...).Get("/v1/users", userHandler.List)
+	r.With(adminOnly...).Post("/v1/users", userHandler.Create)
+	r.With(adminOnly...).Patch("/v1/users/{id}", userHandler.Update)
 
 	return &App{
 		router: r,
