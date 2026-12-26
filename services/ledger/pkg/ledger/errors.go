@@ -18,6 +18,8 @@ const (
 	ReasonAccountNotFound Reason = "ACCOUNT_NOT_FOUND"
 	// ReasonAccountInactive وقتی حساب غیرفعال در عملیات مالی استفاده شود.
 	ReasonAccountInactive Reason = "ACCOUNT_INACTIVE"
+	// ReasonNotFound وقتی منبع درخواستی (مثل سند) وجود نداشته باشد.
+	ReasonNotFound Reason = "NOT_FOUND"
 	// ReasonPeriodLocked وقتی دوره مالی قفل شده باشد.
 	ReasonPeriodLocked Reason = "PERIOD_LOCKED"
 	// ReasonUnbalancedJournal وقتی جمع بدهکار و بستانکار سند برابر نباشد.
@@ -96,7 +98,12 @@ func IsKind(err error, kind ErrorKind) bool {
 
 // InvalidArgument یک خطای ورودی نامعتبر می‌سازد.
 func InvalidArgument(message string) *Error {
-	return &Error{Kind: KindInvalidArgument, Reason: ReasonInvalidArgument, Message: message}
+	return InvalidArgumentWithReason(ReasonInvalidArgument, message)
+}
+
+// InvalidArgumentWithReason یک خطای ورودی نامعتبر با Reason مشخص می‌سازد.
+func InvalidArgumentWithReason(reason Reason, message string) *Error {
+	return &Error{Kind: KindInvalidArgument, Reason: reason, Message: message}
 }
 
 // NotFound یک خطای پیدا نشدن منبع می‌سازد.

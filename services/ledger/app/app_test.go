@@ -49,6 +49,26 @@ func (stubService) DeactivateAccount(_ context.Context, id, _ string) (ledger.Ac
 	return ledger.Account{ID: uuid.MustParse(id), Code: "1000", Name: "Cash", Type: ledger.AccountTypeAsset, IsActive: false}, nil
 }
 
+func (stubService) PostJournal(_ context.Context, input ledger.PostJournalInput, _ string) (ledger.Journal, bool, error) {
+	return ledger.Journal{
+		ID:          uuid.MustParse("22222222-2222-2222-2222-222222222222"),
+		Number:      1,
+		Description: input.Description,
+		Currency:    input.Currency,
+	}, false, nil
+}
+
+func (stubService) GetJournal(_ context.Context, id string) (ledger.Journal, error) {
+	return ledger.Journal{ID: uuid.MustParse(id), Number: 1}, nil
+}
+
+func (stubService) ListJournals(context.Context, ledger.ListJournalsInput) ([]ledger.Journal, error) {
+	return []ledger.Journal{{
+		ID:     uuid.MustParse("22222222-2222-2222-2222-222222222222"),
+		Number: 1,
+	}}, nil
+}
+
 func TestLoadConfig(t *testing.T) {
 	t.Setenv(GRPCAddrEnv, "")
 	t.Setenv(DatabaseURLEnv, "")

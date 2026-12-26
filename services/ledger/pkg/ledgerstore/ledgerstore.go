@@ -4,9 +4,11 @@ package ledgerstore
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -32,8 +34,34 @@ const (
 		"(actor_id, action, entity_type, entity_id, metadata) " +
 		"VALUES ($1, $2, $3, $4, $5::jsonb)"
 
-	uniqueViolationCode = "23505"
+	journalColumns = "id, number, posting_date, description, currency, total_debit_minor, total_credit_minor, idempotency_key, reversal_of_id, created_at"
+
+	queryInsertJournal = "INSERT INTO ledger.journals " +
+		"(id, posting_date, description, currency, total_debit_minor, total_credit_minor, idempotency_key, reversal_of_id) " +
+		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING " + journalColumns
+	queryInsertJournalLine = "INSERT INTO ledger.journal_lines " +
+		"(id, journal_id, line_no, account_id, side, amount_minor, description) " +
+		"VALUES ($1, $2, $3, $4, $5, $6, $7)"
+	queryGetJournal                 = "SELECT " + journalColumns + " FROM ledger.journals WHERE id = $1"
+	queryGetJournalByIdempotencyKey = "SELECT " + journalColumns +
+		" FROM ledger.journals WHERE idempotency_key = $1"
+	queryListJournals = "SELECT " + journalColumns + " FROM ledger.journals " +
+		"WHERE ($1::date IS NULL OR posting_date >= $1::date) " +
+		"AND ($2::date IS NULL OR posting_date <= $2::date) " +
+		"ORDER BY number DESC LIMIT $3 OFFSET $4"
+	queryJournalLines = "SELECT id, line_no, account_id, side, amount_minor, description " +
+		"FROM ledger.journal_lines WHERE journal_id = $1 ORDER BY line_no ASC"
+	queryIsPeriodLocked = "SELECT EXISTS (SELECT 1 FROM ledger.period_locks WHERE period = $1)"
+
+	uniqueViolationCode        = "23505"
+	journalIdempotencyKeyIndex = "journals_idempotency_key_uidx"
 )
+
+// querier قرارداد مشترک pool و tx برای خواندن سند است.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
 
 // PGStore پیاده‌سازی ledger.Store روی PostgreSQL است.
 type PGStore struct {
@@ -156,6 +184,273 @@ func (s *PGStore) DeactivateAccount(ctx context.Context, id uuid.UUID, audit led
 		return ledger.Account{}, fmt.Errorf("ledgerstore: commit deactivate account: %w", err)
 	}
 	return updated, nil
+}
+
+// IsPeriodLocked بررسی می‌کند که دوره مالی داده‌شده قفل شده باشد.
+func (s *PGStore) IsPeriodLocked(ctx context.Context, period string) (bool, error) {
+	var locked bool
+	if err := s.pool.QueryRow(ctx, queryIsPeriodLocked, period).Scan(&locked); err != nil {
+		return false, fmt.Errorf("ledgerstore: check period lock: %w", err)
+	}
+	return locked, nil
+}
+
+// GetJournalByIdempotencyKey سند ثبت‌شده با کلید idempotency داده‌شده را
+// برمی‌گرداند. اگر کلیدی وجود نداشته باشد found=false برگردانده می‌شود.
+func (s *PGStore) GetJournalByIdempotencyKey(ctx context.Context, key string) (ledger.Journal, bool, error) {
+	journal, err := scanJournal(s.pool.QueryRow(ctx, queryGetJournalByIdempotencyKey, key))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ledger.Journal{}, false, nil
+	}
+	if err != nil {
+		return ledger.Journal{}, false, fmt.Errorf("ledgerstore: get journal by idempotency key: %w", err)
+	}
+	lines, err := listJournalLines(ctx, s.pool, journal.ID)
+	if err != nil {
+		return ledger.Journal{}, false, err
+	}
+	journal.Lines = lines
+	return journal, true, nil
+}
+
+// PostJournal هدر سند، سطرها و audit را در یک تراکنش درج می‌کند. شماره سند از
+// identity دیتابیس با RETURNING خوانده می‌شود. در صورت تعارض unique روی کلید
+// idempotency (race)، سند قبلی خوانده و با replay=true برگردانده می‌شود.
+func (s *PGStore) PostJournal(ctx context.Context, journal ledger.Journal, audit ledger.AuditLog) (ledger.Journal, bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ledger.Journal{}, false, fmt.Errorf("ledgerstore: begin post journal: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	id := journal.ID
+	if id == uuid.Nil {
+		id = uuid.New()
+	}
+	var idempotencyKey *string
+	if journal.IdempotencyKey != "" {
+		key := journal.IdempotencyKey
+		idempotencyKey = &key
+	}
+
+	created, err := scanJournal(tx.QueryRow(
+		ctx,
+		queryInsertJournal,
+		id,
+		journal.PostingDate,
+		journal.Description,
+		journal.Currency,
+		journal.TotalDebitMinor,
+		journal.TotalCreditMinor,
+		idempotencyKey,
+		journal.ReversalOfID,
+	))
+	if err != nil {
+		if journal.IdempotencyKey != "" && isIdempotencyKeyViolation(err) {
+			_ = tx.Rollback(ctx)
+			existing, found, lookupErr := s.GetJournalByIdempotencyKey(ctx, journal.IdempotencyKey)
+			if lookupErr != nil {
+				return ledger.Journal{}, false, lookupErr
+			}
+			if found {
+				return existing, true, nil
+			}
+			return ledger.Journal{}, false, ledger.Conflict(ledger.ReasonIdempotencyKeyConflict, "idempotency key already used")
+		}
+		return ledger.Journal{}, false, fmt.Errorf("ledgerstore: insert journal: %w", err)
+	}
+
+	lines := make([]ledger.JournalLine, 0, len(journal.Lines))
+	for i, line := range journal.Lines {
+		lineID := line.ID
+		if lineID == uuid.Nil {
+			lineID = uuid.New()
+		}
+		lineNo := line.LineNo
+		if lineNo <= 0 {
+			lineNo = i + 1
+		}
+		if _, err := tx.Exec(
+			ctx,
+			queryInsertJournalLine,
+			lineID,
+			created.ID,
+			lineNo,
+			line.AccountID,
+			string(line.Side),
+			line.AmountMinor,
+			line.Description,
+		); err != nil {
+			return ledger.Journal{}, false, fmt.Errorf("ledgerstore: insert journal line: %w", err)
+		}
+		line.ID = lineID
+		line.LineNo = lineNo
+		lines = append(lines, line)
+	}
+
+	if audit.EntityID == "" {
+		audit.EntityID = created.ID.String()
+	}
+	if audit.Metadata == nil {
+		audit.Metadata = map[string]any{}
+	}
+	audit.Metadata["number"] = created.Number
+	if err := insertAudit(ctx, tx, audit); err != nil {
+		return ledger.Journal{}, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ledger.Journal{}, false, fmt.Errorf("ledgerstore: commit post journal: %w", err)
+	}
+	created.Lines = lines
+	return created, false, nil
+}
+
+// GetJournal سند با شناسه داده‌شده را همراه با سطرهایش برمی‌گرداند یا خطای
+// دامنه NotFound می‌دهد.
+func (s *PGStore) GetJournal(ctx context.Context, id uuid.UUID) (ledger.Journal, error) {
+	journal, err := scanJournal(s.pool.QueryRow(ctx, queryGetJournal, id))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ledger.Journal{}, ledger.NotFound(ledger.ReasonNotFound, "journal not found")
+		}
+		return ledger.Journal{}, fmt.Errorf("ledgerstore: get journal: %w", err)
+	}
+	lines, err := listJournalLines(ctx, s.pool, journal.ID)
+	if err != nil {
+		return ledger.Journal{}, err
+	}
+	journal.Lines = lines
+	return journal, nil
+}
+
+// ListJournals اسناد را مرتب بر اساس number DESC همراه با سطرهایشان برمی‌گرداند.
+func (s *PGStore) ListJournals(ctx context.Context, input ledger.ListJournalsInput) ([]ledger.Journal, error) {
+	limit := input.Limit
+	if limit <= 0 {
+		limit = ledger.DefaultJournalListLimit
+	}
+	if limit > ledger.MaxJournalListLimit {
+		limit = ledger.MaxJournalListLimit
+	}
+	offset := input.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	var fromDate, toDate any
+	if input.FromDate != "" {
+		fromDate = input.FromDate
+	}
+	if input.ToDate != "" {
+		toDate = input.ToDate
+	}
+
+	rows, err := s.pool.Query(ctx, queryListJournals, fromDate, toDate, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("ledgerstore: list journals: %w", err)
+	}
+	journals := make([]ledger.Journal, 0)
+	for rows.Next() {
+		journal, err := scanJournal(rows)
+		if err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("ledgerstore: list journals: %w", err)
+		}
+		journals = append(journals, journal)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, fmt.Errorf("ledgerstore: list journals: %w", err)
+	}
+	rows.Close()
+
+	for i := range journals {
+		lines, err := listJournalLines(ctx, s.pool, journals[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		journals[i].Lines = lines
+	}
+	return journals, nil
+}
+
+func listJournalLines(ctx context.Context, q querier, journalID uuid.UUID) ([]ledger.JournalLine, error) {
+	rows, err := q.Query(ctx, queryJournalLines, journalID)
+	if err != nil {
+		return nil, fmt.Errorf("ledgerstore: list journal lines: %w", err)
+	}
+	defer rows.Close()
+
+	lines := make([]ledger.JournalLine, 0)
+	for rows.Next() {
+		line, err := scanJournalLine(rows)
+		if err != nil {
+			return nil, fmt.Errorf("ledgerstore: list journal lines: %w", err)
+		}
+		lines = append(lines, line)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("ledgerstore: list journal lines: %w", err)
+	}
+	return lines, nil
+}
+
+func scanJournal(row interface{ Scan(dest ...any) error }) (ledger.Journal, error) {
+	var (
+		journal        ledger.Journal
+		postingDate    time.Time
+		idempotencyKey sql.NullString
+		reversalOfID   uuid.NullUUID
+	)
+	if err := row.Scan(
+		&journal.ID,
+		&journal.Number,
+		&postingDate,
+		&journal.Description,
+		&journal.Currency,
+		&journal.TotalDebitMinor,
+		&journal.TotalCreditMinor,
+		&idempotencyKey,
+		&reversalOfID,
+		&journal.CreatedAt,
+	); err != nil {
+		return ledger.Journal{}, err
+	}
+	journal.PostingDate = postingDate
+	if idempotencyKey.Valid {
+		journal.IdempotencyKey = idempotencyKey.String
+	}
+	if reversalOfID.Valid {
+		reversalID := reversalOfID.UUID
+		journal.ReversalOfID = &reversalID
+	}
+	return journal, nil
+}
+
+func scanJournalLine(row interface{ Scan(dest ...any) error }) (ledger.JournalLine, error) {
+	var (
+		line ledger.JournalLine
+		side string
+	)
+	if err := row.Scan(
+		&line.ID,
+		&line.LineNo,
+		&line.AccountID,
+		&side,
+		&line.AmountMinor,
+		&line.Description,
+	); err != nil {
+		return ledger.JournalLine{}, err
+	}
+	line.Side = ledger.EntrySide(side)
+	return line, nil
+}
+
+func isIdempotencyKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != uniqueViolationCode {
+		return false
+	}
+	return pgErr.ConstraintName == journalIdempotencyKeyIndex
 }
 
 func scanAccount(row interface{ Scan(dest ...any) error }) (ledger.Account, error) {
