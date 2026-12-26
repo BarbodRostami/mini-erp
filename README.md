@@ -17,7 +17,7 @@ flowchart LR
 - **gateway**: سرور HTTP با `chi` روی پورت `18080` (در حال حاضر `GET /healthz`)
 - **ledger**: سرور gRPC روی پورت `18081` با health check و reflection
 - **Postgres**: دیتابیس روی پورت `5432` (در compose با volume نام‌دار و healthcheck)
-- **migrate**: ابزار golang-migrate زیر profile `tools` برای اجرای migrationها
+- **migrate-ledger / migrate-gateway**: ابزار golang-migrate زیر profile `tools` برای اجرای migrationهای هر سرویس
 
 ## تکنولوژی‌ها
 
@@ -33,7 +33,7 @@ flowchart LR
 - `gen/go/`: کد Go تولیدشده از proto (کامیت می‌شود)
 - `services/gateway/`: سرویس HTTP عمومی
 - `services/ledger/`: سرویس داخلی gRPC
-- `migrations/ledger/`: migrationهای schema سرویس ledger
+- `migrations/ledger/` و `migrations/gateway/`: migrationهای schema هر سرویس
 - `deploy/`: `docker-compose.yml` و تنظیمات استقرار
 - `docs/adr/`: تصمیم‌های معماری (ADR)
 - `web/`: محل UI راست‌چین در فازهای بعدی
@@ -85,11 +85,17 @@ cd gen/go && go build ./...
 
 ```bash
 make help
-make migrate-up      # اعمال همه migrationهای ledger
-make migrate-down    # برگرداندن آخرین migration
+make migrate-up             # اعمال همه migrationهای ledger و gateway
+make migrate-down           # برگرداندن آخرین migration هر دو سرویس
+make migrate-up-ledger      # فقط migrationهای ledger
+make migrate-up-gateway     # فقط migrationهای gateway
+make migrate-down-ledger    # برگرداندن آخرین migration ledger
+make migrate-down-gateway   # برگرداندن آخرین migration gateway
 ```
 
 به‌صورت پیش‌فرض از `.env.example` استفاده می‌شود؛ برای فایل env دیگر: `make migrate-up ENV_FILE=.env`. اجرای migration وابسته به سالم‌بودن Postgres در compose است و به‌صورت خودکار در startup سرویس‌ها اجرا نمی‌شود.
+
+`gateway` برای اتصال به PostgreSQL از `DATABASE_URL` استفاده می‌کند؛ در compose با host `postgres` تنظیم شده و در `.env.example` نمونه‌ای برای اجرای لوکال روی `localhost` قرار دارد. اگر اتصال یا Ping در startup برقرار نشود، `gateway` با پیام خطای روشن خارج می‌شود.
 
 ## CI
 
