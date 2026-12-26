@@ -1,5 +1,5 @@
-// Package authtoken issues and verifies EdDSA (Ed25519) JSON Web Tokens for
-// the gateway.
+// Package authtoken توکن‌های JSON Web امضاشده با EdDSA (Ed25519) را برای
+// gateway صادر و اعتبارسنجی می‌کند.
 package authtoken
 
 import (
@@ -14,18 +14,19 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// Issuer is the iss claim set on every token signed by this package.
+// Issuer مقدار claim مربوط به iss است که روی هر توکن امضاشده توسط این پکیج
+// قرار می‌گیرد.
 const Issuer = "minierp-gateway"
 
 var (
-	// ErrInvalidKey is returned when a private or public key is malformed.
+	// ErrInvalidKey وقتی کلید خصوصی یا عمومی نامعتبر باشد برگردانده می‌شود.
 	ErrInvalidKey = errors.New("authtoken: invalid key")
-	// ErrInvalidToken is returned when a token fails verification.
+	// ErrInvalidToken وقتی اعتبارسنجی توکن شکست بخورد برگردانده می‌شود.
 	ErrInvalidToken = errors.New("authtoken: invalid token")
 )
 
-// Claims is the payload of a gateway access token. Subject carries the user
-// ID and SessionID carries the session ID.
+// Claims محتوای یک توکن دسترسی gateway است. Subject شناسه کاربر و SessionID
+// شناسه نشست را نگه می‌دارد.
 type Claims struct {
 	SessionID string `json:"sid"`
 	Role      string `json:"role"`
@@ -33,9 +34,9 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
-// GenerateKey returns a new Ed25519 private key. Its 32-byte seed
-// (privateKey.Seed()) can be base64-encoded for the environment and loaded
-// back with ParsePrivateKey.
+// GenerateKey یک کلید خصوصی تازه Ed25519 برمی‌گرداند. seed ۳۲ بایتی آن
+// (privateKey.Seed()) را می‌توان برای متغیر محیطی با base64 کدگذاری کرد و با
+// ParsePrivateKey دوباره بارگذاری کرد.
 func GenerateKey() (ed25519.PrivateKey, error) {
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -44,8 +45,8 @@ func GenerateKey() (ed25519.PrivateKey, error) {
 	return privateKey, nil
 }
 
-// ParsePrivateKey decodes a base64-encoded 32-byte Ed25519 seed (standard
-// base64, padded or unpadded) into a private key.
+// ParsePrivateKey یک seed ۳۲ بایتی Ed25519 با کدگذاری base64 (base64 استاندارد،
+// با یا بدون padding) را به کلید خصوصی تبدیل می‌کند.
 func ParsePrivateKey(encoded string) (ed25519.PrivateKey, error) {
 	encoded = strings.TrimSpace(encoded)
 	if encoded == "" {
@@ -66,9 +67,9 @@ func ParsePrivateKey(encoded string) (ed25519.PrivateKey, error) {
 	return ed25519.NewKeyFromSeed(seed), nil
 }
 
-// Sign creates an EdDSA-signed JWT for claims with the given lifetime. It
-// overrides iss with Issuer and sets iat to now and exp to now+ttl. Subject
-// and SessionID must be non-empty and ttl must be positive.
+// Sign یک JWT امضاشده با EdDSA برای claimها با عمر داده‌شده می‌سازد. مقدار iss
+// را با Issuer جایگزین می‌کند و iat را زمان فعلی و exp را زمان فعلی + ttl قرار
+// می‌دهد. Subject و SessionID باید غیرخالی باشند و ttl باید مثبت باشد.
 func Sign(privateKey ed25519.PrivateKey, claims Claims, ttl time.Duration) (string, error) {
 	if len(privateKey) != ed25519.PrivateKeySize {
 		return "", fmt.Errorf("%w: private key must be %d bytes, got %d", ErrInvalidKey, ed25519.PrivateKeySize, len(privateKey))
@@ -96,8 +97,8 @@ func Sign(privateKey ed25519.PrivateKey, claims Claims, ttl time.Duration) (stri
 	return signed, nil
 }
 
-// Verify parses tokenString, validates its EdDSA signature with publicKey and
-// checks issuer and expiration, returning its claims.
+// Verify رشته توکن را تجزیه می‌کند، امضای EdDSA آن را با publicKey اعتبارسنجی
+// می‌کند و صادرکننده و انقضا را بررسی می‌کند و claimهای آن را برمی‌گرداند.
 func Verify(tokenString string, publicKey ed25519.PublicKey) (*Claims, error) {
 	if len(publicKey) != ed25519.PublicKeySize {
 		return nil, fmt.Errorf("%w: public key must be %d bytes, got %d", ErrInvalidKey, ed25519.PublicKeySize, len(publicKey))

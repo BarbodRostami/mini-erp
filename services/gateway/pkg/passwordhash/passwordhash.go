@@ -1,5 +1,5 @@
-// Package passwordhash provides argon2id password hashing and verification in
-// PHC string format.
+// Package passwordhash هش کردن و اعتبارسنجی رمز عبور با argon2id را در قالب
+// رشته PHC فراهم می‌کند.
 package passwordhash
 
 import (
@@ -14,12 +14,12 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// ErrInvalidHash is returned when an encoded hash is malformed or uses
-// unsupported parameters.
+// ErrInvalidHash وقتی هش کدگذاری‌شده نامعتبر باشد یا از پارامترهای
+// پشتیبانی‌نشده استفاده کند برگردانده می‌شود.
 var ErrInvalidHash = errors.New("passwordhash: invalid encoded hash")
 
 const (
-	// Default argon2id parameters: 64 MiB memory, 3 iterations, 2 lanes.
+	// پارامترهای پیش‌فرض argon2id: حافظه ۶۴ مگابایت، ۳ تکرار، ۲ lane.
 	memory      uint32 = 64 * 1024
 	iterations  uint32 = 3
 	parallelism uint8  = 2
@@ -27,9 +27,9 @@ const (
 	saltLength = 16
 	keyLength  = 32
 
-	// Bounds accepted when decoding an encoded hash so a corrupted or hostile
-	// hash cannot trigger excessive memory or CPU work.
-	maxMemory      uint32 = 1024 * 1024 // KiB, 1 GiB
+	// کران‌های قابل‌قبول هنگام رمزگشایی هش کدگذاری‌شده تا هش خراب یا مخرب نتواند
+	// مصرف حافظه یا CPU بیش‌ازحد ایجاد کند.
+	maxMemory      uint32 = 1024 * 1024 // کیلوبایت، ۱ گیگابایت
 	maxIterations  uint32 = 100
 	maxParallelism uint8  = 16
 	minSaltLength         = 8
@@ -38,8 +38,8 @@ const (
 	maxKeyLength          = 64
 )
 
-// Hash derives an argon2id hash of password with a fresh random 16-byte salt
-// and returns it in PHC string format:
+// Hash یک هش argon2id از password با یک salt تصادفی تازه ۱۶ بایتی می‌سازد و در
+// قالب رشته PHC برمی‌گرداند:
 //
 //	$argon2id$v=19$m=<memory>,t=<iterations>,p=<parallelism>$<salt>$<hash>
 func Hash(password string) (string, error) {
@@ -57,9 +57,10 @@ func Hash(password string) (string, error) {
 	), nil
 }
 
-// Verify reports whether password matches encoded. It returns (false, nil)
-// when the password does not match, and an error wrapping ErrInvalidHash when
-// encoded is malformed or uses unsupported parameters.
+// Verify گزارش می‌دهد آیا password با encoded مطابقت دارد یا نه. وقتی رمز مطابقت
+// نداشته باشد (false, nil) برمی‌گرداند و وقتی encoded نامعتبر باشد یا از
+// پارامترهای پشتیبانی‌نشده استفاده کند خطایی که ErrInvalidHash را می‌پوشاند
+// برمی‌گرداند.
 func Verify(password, encoded string) (bool, error) {
 	params, salt, want, err := decode(encoded)
 	if err != nil {

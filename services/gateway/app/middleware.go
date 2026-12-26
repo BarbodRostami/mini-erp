@@ -25,7 +25,7 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	return r.ResponseWriter.Write(b)
 }
 
-// requestLogger logs every HTTP request with its request_id.
+// requestLogger هر درخواست HTTP را همراه با request_id آن لاگ می‌کند.
 func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

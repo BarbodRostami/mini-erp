@@ -9,8 +9,8 @@ import (
 	"github.com/go-playground/validator/v10"
 )
 
-// NewValidator returns a validator configured to report JSON field names
-// (falling back to the Go struct field name) in field errors and namespaces.
+// NewValidator یک validator برمی‌گرداند که طوری تنظیم شده نام فیلدهای JSON (و در
+// نبود آن نام فیلد ساختار Go) را در خطاهای فیلد و namespace گزارش کند.
 func NewValidator() *validator.Validate {
 	v := validator.New(validator.WithRequiredStructEnabled())
 	v.RegisterTagNameFunc(func(fld reflect.StructField) string {
@@ -23,9 +23,9 @@ func NewValidator() *validator.Validate {
 	return v
 }
 
-// FromValidation converts go-playground/validator errors into a validation
-// *Error with Persian per-field messages. It returns nil for a nil error.
-// Errors that are not validator.ValidationErrors become internal errors.
+// FromValidation خطاهای go-playground/validator را به یک *Error اعتبارسنجی با
+// پیام‌های فارسی هر فیلد تبدیل می‌کند. برای خطای nil مقدار nil برمی‌گرداند.
+// خطاهایی که validator.ValidationErrors نیستند به خطای داخلی تبدیل می‌شوند.
 func FromValidation(err error) *Error {
 	if err == nil {
 		return nil

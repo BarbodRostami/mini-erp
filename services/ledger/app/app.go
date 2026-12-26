@@ -15,20 +15,20 @@ import (
 )
 
 const (
-	// DefaultGRPCAddr is used when LEDGER_GRPC_ADDR is unset or empty.
+	// DefaultGRPCAddr وقتی LEDGER_GRPC_ADDR تنظیم‌نشده یا خالی باشد استفاده می‌شود.
 	DefaultGRPCAddr = ":18081"
-	// GRPCAddrEnv overrides the ledger gRPC listen address.
+	// GRPCAddrEnv آدرس شنود gRPC سرویس ledger را بازنویسی می‌کند.
 	GRPCAddrEnv = "LEDGER_GRPC_ADDR"
 
 	shutdownTimeout = 5 * time.Second
 )
 
-// Config holds the ledger runtime configuration.
+// Config پیکربندی زمان اجرای ledger را نگه می‌دارد.
 type Config struct {
 	GRPCAddr string
 }
 
-// LoadConfig reads ledger configuration from the environment.
+// LoadConfig پیکربندی ledger را از متغیرهای محیطی می‌خواند.
 func LoadConfig() Config {
 	addr := os.Getenv(GRPCAddrEnv)
 	if addr == "" {
@@ -37,14 +37,14 @@ func LoadConfig() Config {
 	return Config{GRPCAddr: addr}
 }
 
-// App wraps the ledger gRPC server and lifecycle.
+// App سرور gRPC و چرخه عمر ledger را در بر می‌گیرد.
 type App struct {
 	addr   string
 	server *grpc.Server
 	logger *slog.Logger
 }
 
-// New creates a ledger App with the given config and logger.
+// New یک App برای ledger با پیکربندی و logger داده‌شده می‌سازد.
 func New(cfg Config, logger *slog.Logger) *App {
 	if cfg.GRPCAddr == "" {
 		cfg.GRPCAddr = DefaultGRPCAddr
@@ -67,7 +67,7 @@ func New(cfg Config, logger *slog.Logger) *App {
 	}
 }
 
-// Run serves gRPC until ctx is canceled, then shuts down gracefully.
+// Run تا زمان لغو ctx به gRPC سرویس می‌دهد و سپس به‌صورت graceful خاموش می‌شود.
 func (a *App) Run(ctx context.Context) error {
 	lis, err := net.Listen("tcp", a.addr)
 	if err != nil {
