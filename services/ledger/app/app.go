@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	"google.golang.org/grpc"
@@ -19,13 +20,21 @@ const (
 	DefaultGRPCAddr = ":18081"
 	// GRPCAddrEnv آدرس شنود gRPC سرویس ledger را بازنویسی می‌کند.
 	GRPCAddrEnv = "LEDGER_GRPC_ADDR"
+	// DatabaseURLEnv آدرس اتصال PostgreSQL سرویس ledger را نگه می‌دارد.
+	DatabaseURLEnv = "DATABASE_URL"
+	// BaseCurrencyEnv ارز پایه سرویس ledger را بازنویسی می‌کند.
+	BaseCurrencyEnv = "LEDGER_BASE_CURRENCY"
+	// DefaultBaseCurrency وقتی LEDGER_BASE_CURRENCY تنظیم‌نشده یا خالی باشد استفاده می‌شود.
+	DefaultBaseCurrency = "IRR"
 
 	shutdownTimeout = 5 * time.Second
 )
 
 // Config پیکربندی زمان اجرای ledger را نگه می‌دارد.
 type Config struct {
-	GRPCAddr string
+	GRPCAddr     string
+	DatabaseURL  string
+	BaseCurrency string
 }
 
 // LoadConfig پیکربندی ledger را از متغیرهای محیطی می‌خواند.
@@ -34,7 +43,17 @@ func LoadConfig() Config {
 	if addr == "" {
 		addr = DefaultGRPCAddr
 	}
-	return Config{GRPCAddr: addr}
+
+	baseCurrency := strings.ToUpper(strings.TrimSpace(os.Getenv(BaseCurrencyEnv)))
+	if baseCurrency == "" {
+		baseCurrency = DefaultBaseCurrency
+	}
+
+	return Config{
+		GRPCAddr:     addr,
+		DatabaseURL:  os.Getenv(DatabaseURLEnv),
+		BaseCurrency: baseCurrency,
+	}
 }
 
 // App سرور gRPC و چرخه عمر ledger را در بر می‌گیرد.
