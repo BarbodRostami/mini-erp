@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/BarbodRostami/minierp/services/ledger/app"
+	"github.com/BarbodRostami/minierp/services/ledger/pkg/db"
 )
 
 func main() {
@@ -16,6 +17,13 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		logger.Error("ledger failed to connect to database; check DATABASE_URL", "error", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
 
 	if err := app.New(cfg, logger).Run(ctx); err != nil {
 		logger.Error("ledger stopped with error", "error", err)
