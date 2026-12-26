@@ -93,6 +93,12 @@ type Journal struct {
 	Lines            []JournalLine
 }
 
+// PeriodLock قفل یک دوره مالی ماهانه (YYYY-MM) را نمایش می‌دهد.
+type PeriodLock struct {
+	Period   string
+	LockedAt time.Time
+}
+
 // AuditLog یک رکورد audit برای mutationهای ledger است.
 type AuditLog struct {
 	ActorID    string
@@ -141,6 +147,14 @@ type ListJournalsInput struct {
 	ToDate   string
 }
 
+// ReverseJournalInput ورودی ثبت سند برگشتی است.
+type ReverseJournalInput struct {
+	JournalID      string
+	PostingDate    string
+	Description    string
+	IdempotencyKey string
+}
+
 // Store قرارداد ذخیره‌سازی ledger است.
 type Store interface {
 	CreateAccount(ctx context.Context, account Account, audit AuditLog) (Account, error)
@@ -150,9 +164,13 @@ type Store interface {
 
 	IsPeriodLocked(ctx context.Context, period string) (bool, error)
 	GetJournalByIdempotencyKey(ctx context.Context, key string) (Journal, bool, error)
+	GetJournalByReversalOfID(ctx context.Context, journalID uuid.UUID) (Journal, bool, error)
 	PostJournal(ctx context.Context, journal Journal, audit AuditLog) (Journal, bool, error)
 	GetJournal(ctx context.Context, id uuid.UUID) (Journal, error)
 	ListJournals(ctx context.Context, input ListJournalsInput) ([]Journal, error)
+
+	LockPeriod(ctx context.Context, period string, audit AuditLog) (PeriodLock, error)
+	ListPeriodLocks(ctx context.Context) ([]PeriodLock, error)
 }
 
 // Service قرارداد منطق دامنه ledger است.
@@ -163,6 +181,10 @@ type Service interface {
 	DeactivateAccount(ctx context.Context, id, actorID string) (Account, error)
 
 	PostJournal(ctx context.Context, input PostJournalInput, actorID string) (Journal, bool, error)
+	ReverseJournal(ctx context.Context, input ReverseJournalInput, actorID string) (Journal, bool, error)
 	GetJournal(ctx context.Context, id string) (Journal, error)
 	ListJournals(ctx context.Context, input ListJournalsInput) ([]Journal, error)
+
+	LockPeriod(ctx context.Context, period, actorID string) (PeriodLock, error)
+	ListPeriodLocks(ctx context.Context) ([]PeriodLock, error)
 }

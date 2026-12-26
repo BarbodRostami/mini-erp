@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -36,13 +37,17 @@ const (
 	// MaxIdempotencyKeyLength حداکثر طول کلید idempotency است.
 	MaxIdempotencyKeyLength = 128
 
-	dateLayout = "2006-01-02"
+	dateLayout   = "2006-01-02"
+	periodLayout = "2006-01"
 
 	actionAccountCreate     = "account.create"
 	actionAccountDeactivate = "account.deactivate"
 	actionJournalPost       = "journal.post"
+	actionJournalReverse    = "journal.reverse"
+	actionPeriodLock        = "period.lock"
 	entityAccount           = "account"
 	entityJournal           = "journal"
+	entityPeriodLock        = "period_lock"
 )
 
 type service struct {
@@ -295,6 +300,125 @@ func (s *service) PostJournal(ctx context.Context, input PostJournalInput, actor
 	return created, replay, nil
 }
 
+// ReverseJournal سند برگشتی برای سند هدف می‌سازد؛ سند اصلی بدون تغییر
+// می‌ماند و سطرهای برگشتی همان مبلغ‌ها با سمت برعکس هستند.
+func (s *service) ReverseJournal(ctx context.Context, input ReverseJournalInput, actorID string) (Journal, bool, error) {
+	targetID, err := parseJournalID(input.JournalID)
+	if err != nil {
+		return Journal{}, false, err
+	}
+
+	idempotencyKey := strings.TrimSpace(input.IdempotencyKey)
+	if utf8.RuneCountInString(idempotencyKey) > MaxIdempotencyKeyLength {
+		return Journal{}, false, InvalidArgument("idempotency key is too long")
+	}
+	if idempotencyKey != "" {
+		existing, found, err := s.store.GetJournalByIdempotencyKey(ctx, idempotencyKey)
+		if err != nil {
+			return Journal{}, false, err
+		}
+		if found {
+			if existing.ReversalOfID != nil && *existing.ReversalOfID == targetID {
+				return existing, true, nil
+			}
+			return Journal{}, false, Conflict(ReasonIdempotencyKeyConflict, "idempotency key already used")
+		}
+	}
+
+	target, err := s.store.GetJournal(ctx, targetID)
+	if err != nil {
+		return Journal{}, false, err
+	}
+	if target.ReversalOfID != nil {
+		return Journal{}, false, FailedPrecondition(ReasonCannotReverseReversal, "cannot reverse a reversal journal")
+	}
+	_, reversed, err := s.store.GetJournalByReversalOfID(ctx, targetID)
+	if err != nil {
+		return Journal{}, false, err
+	}
+	if reversed {
+		return Journal{}, false, FailedPrecondition(ReasonJournalAlreadyReversed, "journal already reversed")
+	}
+
+	postingDate, err := parseDate(input.PostingDate)
+	if err != nil {
+		return Journal{}, false, err
+	}
+	period := postingDate.Format(periodLayout)
+	locked, err := s.store.IsPeriodLocked(ctx, period)
+	if err != nil {
+		return Journal{}, false, err
+	}
+	if locked {
+		return Journal{}, false, FailedPrecondition(ReasonPeriodLocked, "accounting period is locked")
+	}
+
+	description := strings.TrimSpace(input.Description)
+	if description == "" {
+		description = fmt.Sprintf("Reversal of journal #%d", target.Number)
+	}
+	if utf8.RuneCountInString(description) > MaxJournalDescriptionLength {
+		return Journal{}, false, InvalidArgument("journal description is too long")
+	}
+
+	lines := make([]JournalLine, 0, len(target.Lines))
+	for i, line := range target.Lines {
+		side := EntrySideCredit
+		if line.Side == EntrySideCredit {
+			side = EntrySideDebit
+		} else if line.Side != EntrySideDebit {
+			return Journal{}, false, InvalidArgument("journal line side is invalid")
+		}
+		lineNo := line.LineNo
+		if lineNo <= 0 {
+			lineNo = i + 1
+		}
+		lines = append(lines, JournalLine{
+			ID:          uuid.New(),
+			AccountID:   line.AccountID,
+			Side:        side,
+			AmountMinor: line.AmountMinor,
+			Description: line.Description,
+			LineNo:      lineNo,
+		})
+	}
+
+	reversal := Journal{
+		ID:               uuid.New(),
+		PostingDate:      postingDate,
+		Description:      description,
+		Currency:         s.baseCurrency,
+		TotalDebitMinor:  target.TotalCreditMinor,
+		TotalCreditMinor: target.TotalDebitMinor,
+		IdempotencyKey:   idempotencyKey,
+		ReversalOfID:     &targetID,
+		Lines:            lines,
+	}
+	auditMetadata := map[string]any{
+		"reversal_of_id":     targetID.String(),
+		"posting_date":       postingDate.Format(dateLayout),
+		"currency":           s.baseCurrency,
+		"total_debit_minor":  reversal.TotalDebitMinor,
+		"total_credit_minor": reversal.TotalCreditMinor,
+		"line_count":         len(lines),
+	}
+	if idempotencyKey != "" {
+		auditMetadata["idempotency_key"] = idempotencyKey
+	}
+	audit := AuditLog{
+		ActorID:    actor.Normalize(actorID),
+		Action:     actionJournalReverse,
+		EntityType: entityJournal,
+		EntityID:   reversal.ID.String(),
+		Metadata:   auditMetadata,
+	}
+	created, replay, err := s.store.PostJournal(ctx, reversal, audit)
+	if err != nil {
+		return Journal{}, false, err
+	}
+	return created, replay, nil
+}
+
 // GetJournal سند با شناسه داده‌شده را همراه با سطرهایش برمی‌گرداند.
 func (s *service) GetJournal(ctx context.Context, id string) (Journal, error) {
 	journalID, err := parseJournalID(id)
@@ -346,6 +470,28 @@ func (s *service) ListJournals(ctx context.Context, input ListJournalsInput) ([]
 	return s.store.ListJournals(ctx, normalized)
 }
 
+// LockPeriod دوره مالی ماهانه را به‌صورت idempotent قفل می‌کند. اگر دوره
+// از قبل قفل باشد همان قفل موجود بدون ثبت audit تکراری برگردانده می‌شود.
+func (s *service) LockPeriod(ctx context.Context, period, actorID string) (PeriodLock, error) {
+	normalized, err := parsePeriod(period)
+	if err != nil {
+		return PeriodLock{}, err
+	}
+	audit := AuditLog{
+		ActorID:    actor.Normalize(actorID),
+		Action:     actionPeriodLock,
+		EntityType: entityPeriodLock,
+		EntityID:   normalized,
+		Metadata:   map[string]any{"period": normalized},
+	}
+	return s.store.LockPeriod(ctx, normalized, audit)
+}
+
+// ListPeriodLocks همه دوره‌های قفل‌شده را مرتب بر اساس period صعودی برمی‌گرداند.
+func (s *service) ListPeriodLocks(ctx context.Context) ([]PeriodLock, error) {
+	return s.store.ListPeriodLocks(ctx)
+}
+
 const maxInt64 = int64(^uint64(0) >> 1)
 
 func parseDate(raw string) (time.Time, error) {
@@ -358,6 +504,18 @@ func parseDate(raw string) (time.Time, error) {
 		return time.Time{}, InvalidArgument("date must be in YYYY-MM-DD format")
 	}
 	return parsed.UTC(), nil
+}
+
+func parsePeriod(raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	if len(value) != len(periodLayout) {
+		return "", InvalidArgument("period must be in YYYY-MM format")
+	}
+	parsed, err := time.Parse(periodLayout, value)
+	if err != nil {
+		return "", InvalidArgument("period must be in YYYY-MM format")
+	}
+	return parsed.Format(periodLayout), nil
 }
 
 func parsePostingAccountID(raw string) (uuid.UUID, error) {
