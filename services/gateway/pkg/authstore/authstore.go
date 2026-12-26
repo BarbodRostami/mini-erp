@@ -1,6 +1,6 @@
-// Package authstore provides PostgreSQL-backed storage for gateway users and
-// sessions. Only password and refresh-token hashes are accepted and stored;
-// raw secrets never reach this package.
+// Package authstore ذخیره‌سازی PostgreSQL برای کاربران و نشست‌های gateway را
+// فراهم می‌کند. فقط هش رمز عبور و هش توکن تازه‌سازی پذیرفته و ذخیره می‌شود و
+// رمز خام هرگز به این پکیج نمی‌رسد.
 package authstore
 
 import (
@@ -15,14 +15,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// User roles allowed by the gateway.users schema.
+// نقش‌های کاربر که در schema جدول gateway.users مجاز هستند.
 const (
 	RoleAdmin      = "admin"
 	RoleAccountant = "accountant"
 	RoleViewer     = "viewer"
 )
 
-// Sentinel errors returned by Store implementations.
+// خطاهای sentinel که پیاده‌سازی‌های Store برمی‌گردانند.
 var (
 	ErrNotFound = errors.New("authstore: not found")
 	ErrConflict = errors.New("authstore: conflict")
@@ -61,7 +61,7 @@ const (
 	uniqueViolationCode = "23505"
 )
 
-// User is a row of gateway.users.
+// User یک سطر از جدول gateway.users است.
 type User struct {
 	ID           uuid.UUID
 	Username     string
@@ -73,8 +73,8 @@ type User struct {
 	UpdatedAt    time.Time
 }
 
-// Session is a row of gateway.sessions. RefreshTokenHash is the hash of a
-// refresh token, never the raw token.
+// Session یک سطر از جدول gateway.sessions است. RefreshTokenHash هش توکن
+// تازه‌سازی است، نه خود توکن خام.
 type Session struct {
 	ID               uuid.UUID
 	UserID           uuid.UUID
@@ -84,7 +84,7 @@ type Session struct {
 	CreatedAt        time.Time
 }
 
-// Store is the persistence contract for gateway users and sessions.
+// Store قرارداد ذخیره‌سازی کاربران و نشست‌های gateway است.
 type Store interface {
 	CreateUser(ctx context.Context, user User) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
@@ -109,13 +109,13 @@ type querier interface {
 
 var _ Store = (*PGStore)(nil)
 
-// PGStore implements Store on PostgreSQL using a pgxpool.Pool. Tables are
-// accessed through the gateway schema.
+// PGStore پیاده‌سازی Store روی PostgreSQL با pgxpool.Pool است. جدول‌ها از
+// طریق schema مربوط به gateway دسترسی دارند.
 type PGStore struct {
 	db querier
 }
 
-// New returns a Store backed by pool.
+// New یک Store مبتنی بر pool برمی‌گرداند.
 func New(pool *pgxpool.Pool) (*PGStore, error) {
 	if pool == nil {
 		return nil, errors.New("authstore: nil pool")
@@ -123,8 +123,8 @@ func New(pool *pgxpool.Pool) (*PGStore, error) {
 	return &PGStore{db: pool}, nil
 }
 
-// CreateUser inserts user with a generated ID and database-assigned
-// timestamps. Any ID, CreatedAt, or UpdatedAt on user is ignored.
+// CreateUser کاربر را با ID تولیدشده و زمان‌های تعیین‌شده توسط دیتابیس درج
+// می‌کند. ID، CreatedAt و UpdatedAt ورودی نادیده گرفته می‌شوند.
 func (s *PGStore) CreateUser(ctx context.Context, user User) (User, error) {
 	id := uuid.New()
 	created, err := scanUser(s.db.QueryRow(ctx, queryCreateUser,
@@ -135,7 +135,7 @@ func (s *PGStore) CreateUser(ctx context.Context, user User) (User, error) {
 	return created, nil
 }
 
-// GetUserByID returns the user with the given ID or ErrNotFound.
+// GetUserByID کاربر با ID داده‌شده را برمی‌گرداند یا ErrNotFound می‌دهد.
 func (s *PGStore) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 	user, err := scanUser(s.db.QueryRow(ctx, queryGetUserByID, id))
 	if err != nil {
@@ -144,7 +144,8 @@ func (s *PGStore) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 	return user, nil
 }
 
-// GetUserByUsername returns the user with the given username or ErrNotFound.
+// GetUserByUsername کاربر با نام کاربری داده‌شده را برمی‌گرداند یا ErrNotFound
+// می‌دهد.
 func (s *PGStore) GetUserByUsername(ctx context.Context, username string) (User, error) {
 	user, err := scanUser(s.db.QueryRow(ctx, queryGetUserByUsername, username))
 	if err != nil {
@@ -153,9 +154,8 @@ func (s *PGStore) GetUserByUsername(ctx context.Context, username string) (User,
 	return user, nil
 }
 
-// ListUsers returns users ordered by creation time. A non-positive limit
-// defaults to 50, limit is capped at 100, and a negative offset is treated
-// as zero.
+// ListUsers کاربران را به ترتیب زمان ایجاد برمی‌گرداند. limit نامثبت به ۵۰
+// تبدیل می‌شود، limit حداکثر ۱۰۰ است و offset منفی صفر در نظر گرفته می‌شود.
 func (s *PGStore) ListUsers(ctx context.Context, limit, offset int) ([]User, error) {
 	limit, offset = normalizeListParams(limit, offset)
 	rows, err := s.db.Query(ctx, queryListUsers, limit, offset)
@@ -178,8 +178,9 @@ func (s *PGStore) ListUsers(ctx context.Context, limit, offset int) ([]User, err
 	return users, nil
 }
 
-// UpdateUser updates a user's display name, role, and active flag, bumps
-// updated_at, and returns the updated user or ErrNotFound.
+// UpdateUser نام نمایشی، نقش و وضعیت فعال کاربر را به‌روزرسانی می‌کند،
+// updated_at را جلو می‌برد و کاربر به‌روزشده را برمی‌گرداند یا ErrNotFound
+// می‌دهد.
 func (s *PGStore) UpdateUser(ctx context.Context, id uuid.UUID, displayName, role string, isActive bool) (User, error) {
 	user, err := scanUser(s.db.QueryRow(ctx, queryUpdateUser, id, displayName, role, isActive))
 	if err != nil {
@@ -188,8 +189,8 @@ func (s *PGStore) UpdateUser(ctx context.Context, id uuid.UUID, displayName, rol
 	return user, nil
 }
 
-// UpdateUserPassword replaces a user's password hash, bumps updated_at, and
-// returns ErrNotFound when the user does not exist.
+// UpdateUserPassword هش رمز عبور کاربر را جایگزین می‌کند، updated_at را جلو
+// می‌برد و اگر کاربر وجود نداشته باشد ErrNotFound برمی‌گرداند.
 func (s *PGStore) UpdateUserPassword(ctx context.Context, id uuid.UUID, passwordHash string) error {
 	tag, err := s.db.Exec(ctx, queryUpdateUserPassword, id, passwordHash)
 	if err != nil {
@@ -201,8 +202,8 @@ func (s *PGStore) UpdateUserPassword(ctx context.Context, id uuid.UUID, password
 	return nil
 }
 
-// CreateSession inserts session with a generated ID and database-assigned
-// creation time. Any ID, RevokedAt, or CreatedAt on session is ignored.
+// CreateSession نشست را با ID تولیدشده و زمان ایجاد تعیین‌شده توسط دیتابیس درج
+// می‌کند. ID، RevokedAt و CreatedAt ورودی نادیده گرفته می‌شوند.
 func (s *PGStore) CreateSession(ctx context.Context, session Session) (Session, error) {
 	id := uuid.New()
 	created, err := scanSession(s.db.QueryRow(ctx, queryCreateSession,
@@ -213,7 +214,7 @@ func (s *PGStore) CreateSession(ctx context.Context, session Session) (Session, 
 	return created, nil
 }
 
-// GetSessionByID returns the session with the given ID or ErrNotFound.
+// GetSessionByID نشست با ID داده‌شده را برمی‌گرداند یا ErrNotFound می‌دهد.
 func (s *PGStore) GetSessionByID(ctx context.Context, id uuid.UUID) (Session, error) {
 	session, err := scanSession(s.db.QueryRow(ctx, queryGetSessionByID, id))
 	if err != nil {
@@ -222,8 +223,8 @@ func (s *PGStore) GetSessionByID(ctx context.Context, id uuid.UUID) (Session, er
 	return session, nil
 }
 
-// GetSessionByRefreshHash returns the session matching the refresh token hash
-// or ErrNotFound.
+// GetSessionByRefreshHash نشست منطبق با هش توکن تازه‌سازی را برمی‌گرداند یا
+// ErrNotFound می‌دهد.
 func (s *PGStore) GetSessionByRefreshHash(ctx context.Context, refreshHash string) (Session, error) {
 	session, err := scanSession(s.db.QueryRow(ctx, queryGetSessionByRefreshHash, refreshHash))
 	if err != nil {
@@ -232,9 +233,9 @@ func (s *PGStore) GetSessionByRefreshHash(ctx context.Context, refreshHash strin
 	return session, nil
 }
 
-// UpdateSessionRefresh rotates a session's refresh token hash and expiration.
-// It returns ErrNotFound when the session does not exist and ErrConflict when
-// the new hash belongs to another session.
+// UpdateSessionRefresh هش توکن تازه‌سازی و زمان انقضای نشست را تغییر می‌دهد.
+// اگر نشست وجود نداشته باشد ErrNotFound و اگر هش جدید متعلق به نشست دیگری
+// باشد ErrConflict برمی‌گرداند.
 func (s *PGStore) UpdateSessionRefresh(ctx context.Context, id uuid.UUID, refreshHash string, expiresAt time.Time) error {
 	tag, err := s.db.Exec(ctx, queryUpdateSessionRefresh, id, refreshHash, expiresAt)
 	if err != nil {
@@ -246,8 +247,8 @@ func (s *PGStore) UpdateSessionRefresh(ctx context.Context, id uuid.UUID, refres
 	return nil
 }
 
-// RevokeSession revokes a session, preserving an existing revocation time. It
-// returns ErrNotFound when the session does not exist.
+// RevokeSession نشست را باطل می‌کند و زمان ابطال قبلی را حفظ می‌کند. اگر نشست
+// وجود نداشته باشد ErrNotFound برمی‌گرداند.
 func (s *PGStore) RevokeSession(ctx context.Context, id uuid.UUID) error {
 	tag, err := s.db.Exec(ctx, queryRevokeSession, id)
 	if err != nil {
@@ -259,8 +260,8 @@ func (s *PGStore) RevokeSession(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// RevokeUserSessionsExcept revokes all active sessions of userID except
-// exceptSessionID. It succeeds when no sessions are revoked.
+// RevokeUserSessionsExcept همه نشست‌های فعال userID به‌جز exceptSessionID را
+// باطل می‌کند. اگر هیچ نشستی باطل نشود هم موفق محسوب می‌شود.
 func (s *PGStore) RevokeUserSessionsExcept(ctx context.Context, userID, exceptSessionID uuid.UUID) error {
 	if _, err := s.db.Exec(ctx, queryRevokeUserSessionsExcept, userID, exceptSessionID); err != nil {
 		return mapError("revoke user sessions except", err)
