@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	authcontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/auth_controller"
+	"github.com/BarbodRostami/minierp/services/gateway/controllers/middlewares"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/auth"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/authstore"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/requestid"
@@ -167,6 +168,7 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, logger *slog.Lo
 
 	r.Get("/healthz", healthz)
 	r.Post("/v1/auth/login", authHandler.Login)
+	r.With(middlewares.AuthMiddleware(store, signer.PublicKey())).Get("/v1/me", authHandler.Me)
 
 	return &App{
 		router: r,
