@@ -124,7 +124,7 @@ func TestLoadSignerRejectsInvalidInput(t *testing.T) {
 	if _, err := LoadSigner("", 0, nil); err == nil {
 		t.Fatal("expected error for zero access ttl")
 	}
-	// Whitespace-only key is treated as empty.
+	// کلید فقط-فاصله مثل خالی رفتار می‌شود.
 	if _, err := LoadSigner("   ", time.Minute, nil); err != nil {
 		t.Fatalf("whitespace key should generate temporary key, got %v", err)
 	}

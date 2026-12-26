@@ -1,4 +1,4 @@
-// Package db provides PostgreSQL connection helpers for the gateway.
+// Package db ابزارهای اتصال PostgreSQL را برای gateway فراهم می‌کند.
 package db
 
 import (
@@ -10,11 +10,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// PingTimeout is the maximum time allowed to verify database connectivity.
+// PingTimeout حداکثر زمان مجاز برای بررسی اتصال دیتابیس است.
 const PingTimeout = 5 * time.Second
 
-// Open creates a pgx connection pool for databaseURL and verifies connectivity
-// with a ping bounded by PingTimeout. The pool is closed if the ping fails.
+// Open یک استخر اتصال pgx برای databaseURL می‌سازد و اتصال را با یک ping محدود
+// به PingTimeout بررسی می‌کند. اگر ping شکست بخورد استخر بسته می‌شود.
 func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	if databaseURL == "" {
 		return nil, errors.New("DATABASE_URL is empty")

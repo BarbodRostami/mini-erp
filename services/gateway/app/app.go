@@ -22,41 +22,41 @@ import (
 )
 
 const (
-	// DefaultHTTPAddr is used when GATEWAY_HTTP_ADDR is unset or empty.
+	// DefaultHTTPAddr وقتی GATEWAY_HTTP_ADDR خالی یا تنظیم‌نشده باشد استفاده می‌شود.
 	DefaultHTTPAddr = ":18080"
-	// HTTPAddrEnv overrides the gateway HTTP listen address.
+	// HTTPAddrEnv آدرس شنود HTTP سرویس gateway را بازنویسی می‌کند.
 	HTTPAddrEnv = "GATEWAY_HTTP_ADDR"
-	// DatabaseURLEnv holds the PostgreSQL connection URL for the gateway.
+	// DatabaseURLEnv آدرس اتصال PostgreSQL سرویس gateway را نگه می‌دارد.
 	DatabaseURLEnv = "DATABASE_URL"
-	// JWTPrivateKeyEnv holds an optional base64-encoded 32-byte Ed25519 seed.
+	// JWTPrivateKeyEnv یک seed اختیاری ۳۲ بایتی Ed25519 با کدگذاری base64 را نگه می‌دارد.
 	JWTPrivateKeyEnv = "GATEWAY_JWT_PRIVATE_KEY"
-	// AccessTokenTTLEnv overrides the access token lifetime.
+	// AccessTokenTTLEnv عمر توکن دسترسی را بازنویسی می‌کند.
 	AccessTokenTTLEnv = "GATEWAY_ACCESS_TOKEN_TTL"
-	// RefreshTokenTTLEnv overrides the refresh token lifetime.
+	// RefreshTokenTTLEnv عمر توکن تازه‌سازی را بازنویسی می‌کند.
 	RefreshTokenTTLEnv = "GATEWAY_REFRESH_TOKEN_TTL"
-	// AdminUsernameEnv seeds the initial admin username.
+	// AdminUsernameEnv نام کاربری مدیر اولیه را مقداردهی می‌کند.
 	AdminUsernameEnv = "GATEWAY_ADMIN_USERNAME"
-	// AdminPasswordEnv seeds the initial admin password.
+	// AdminPasswordEnv رمز عبور مدیر اولیه را مقداردهی می‌کند.
 	AdminPasswordEnv = "GATEWAY_ADMIN_PASSWORD"
-	// AdminDisplayNameEnv seeds the initial admin display name.
+	// AdminDisplayNameEnv نام نمایشی مدیر اولیه را مقداردهی می‌کند.
 	AdminDisplayNameEnv = "GATEWAY_ADMIN_DISPLAY_NAME"
 
-	// DefaultAccessTokenTTL is used when GATEWAY_ACCESS_TOKEN_TTL is unset.
+	// DefaultAccessTokenTTL وقتی GATEWAY_ACCESS_TOKEN_TTL تنظیم نشده باشد استفاده می‌شود.
 	DefaultAccessTokenTTL = auth.DefaultAccessTokenTTL
-	// DefaultRefreshTokenTTL is used when GATEWAY_REFRESH_TOKEN_TTL is unset.
+	// DefaultRefreshTokenTTL وقتی GATEWAY_REFRESH_TOKEN_TTL تنظیم نشده باشد استفاده می‌شود.
 	DefaultRefreshTokenTTL = auth.DefaultRefreshTokenTTL
-	// DefaultAdminUsername is used when GATEWAY_ADMIN_USERNAME is unset.
+	// DefaultAdminUsername وقتی GATEWAY_ADMIN_USERNAME تنظیم نشده باشد استفاده می‌شود.
 	DefaultAdminUsername = "admin"
-	// DefaultAdminPassword is used when GATEWAY_ADMIN_PASSWORD is unset.
+	// DefaultAdminPassword وقتی GATEWAY_ADMIN_PASSWORD تنظیم نشده باشد استفاده می‌شود.
 	DefaultAdminPassword = "admin123"
-	// DefaultAdminDisplayName is used when GATEWAY_ADMIN_DISPLAY_NAME is unset.
+	// DefaultAdminDisplayName وقتی GATEWAY_ADMIN_DISPLAY_NAME تنظیم نشده باشد استفاده می‌شود.
 	DefaultAdminDisplayName = "Administrator"
 
 	shutdownTimeout   = 5 * time.Second
 	readHeaderTimeout = 5 * time.Second
 )
 
-// Config holds the gateway runtime configuration.
+// Config پیکربندی زمان اجرای gateway را نگه می‌دارد.
 type Config struct {
 	HTTPAddr         string
 	DatabaseURL      string
@@ -68,7 +68,7 @@ type Config struct {
 	AdminDisplayName string
 }
 
-// LoadConfig reads gateway configuration from the environment.
+// LoadConfig پیکربندی gateway را از متغیرهای محیطی می‌خواند.
 func LoadConfig() (Config, error) {
 	addr := os.Getenv(HTTPAddrEnv)
 	if addr == "" {
@@ -124,14 +124,14 @@ func durationEnv(name string, fallback time.Duration) (time.Duration, error) {
 	return value, nil
 }
 
-// App wraps the gateway HTTP handler and server lifecycle.
+// App هندلر HTTP و چرخه عمر سرور gateway را در بر می‌گیرد.
 type App struct {
 	router http.Handler
 	server *http.Server
 	logger *slog.Logger
 }
 
-// New creates a gateway App with the given config, dependencies and logger.
+// New یک App برای gateway با پیکربندی، وابستگی‌ها و logger داده‌شده می‌سازد.
 func New(cfg Config, store authstore.Store, signer *auth.Signer, logger *slog.Logger) (*App, error) {
 	if cfg.HTTPAddr == "" {
 		cfg.HTTPAddr = DefaultHTTPAddr
@@ -166,9 +166,14 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, logger *slog.Lo
 		xerror.Write(w, r, xerror.MethodNotAllowed())
 	})
 
+	authMiddleware := middlewares.AuthMiddleware(store, signer.PublicKey())
+
 	r.Get("/healthz", healthz)
 	r.Post("/v1/auth/login", authHandler.Login)
-	r.With(middlewares.AuthMiddleware(store, signer.PublicKey())).Get("/v1/me", authHandler.Me)
+	r.Post("/v1/auth/refresh", authHandler.Refresh)
+	r.With(authMiddleware).Get("/v1/me", authHandler.Me)
+	r.With(authMiddleware).Post("/v1/auth/logout", authHandler.Logout)
+	r.With(authMiddleware).Put("/v1/me/password", authHandler.ChangePassword)
 
 	return &App{
 		router: r,
@@ -181,12 +186,12 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, logger *slog.Lo
 	}, nil
 }
 
-// Handler returns the gateway HTTP handler.
+// Handler هندلر HTTP سرویس gateway را برمی‌گرداند.
 func (a *App) Handler() http.Handler {
 	return a.router
 }
 
-// Run serves HTTP until ctx is canceled, then shuts down gracefully.
+// Run تا زمان لغو ctx به HTTP سرویس می‌دهد و سپس به‌صورت graceful خاموش می‌شود.
 func (a *App) Run(ctx context.Context) error {
 	errCh := make(chan error, 1)
 	go func() {

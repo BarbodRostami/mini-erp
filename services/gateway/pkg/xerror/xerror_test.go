@@ -29,6 +29,7 @@ func TestWriteEnvelope(t *testing.T) {
 		{name: "not found", err: NotFound(), wantStatus: http.StatusNotFound, wantMsg: Message(CodeNotFound)},
 		{name: "method not allowed", err: MethodNotAllowed(), wantStatus: http.StatusMethodNotAllowed, wantMsg: Message(CodeMethodNotAllowed)},
 		{name: "bad request", err: BadRequest(), wantStatus: http.StatusBadRequest, wantMsg: Message(CodeBadRequest)},
+		{name: "invalid current password", err: InvalidCurrentPassword(), wantStatus: http.StatusBadRequest, wantMsg: Message(CodeInvalidCurrentPassword)},
 		{name: "unauthorized", err: Unauthorized(), wantStatus: http.StatusUnauthorized, wantMsg: Message(CodeUnauthorized)},
 		{name: "forbidden", err: Forbidden(), wantStatus: http.StatusForbidden, wantMsg: Message(CodeForbidden)},
 		{name: "conflict", err: Conflict(), wantStatus: http.StatusConflict, wantMsg: Message(CodeConflict)},
@@ -141,7 +142,7 @@ func TestWriteNilError(t *testing.T) {
 
 func TestCatalogBasics(t *testing.T) {
 	codes := []Code{
-		CodeBadRequest, CodeValidation, CodeUnauthorized, CodeForbidden,
+		CodeBadRequest, CodeValidation, CodeInvalidCurrentPassword, CodeUnauthorized, CodeForbidden,
 		CodeNotFound, CodeMethodNotAllowed, CodeConflict, CodeInternal,
 	}
 	for _, code := range codes {

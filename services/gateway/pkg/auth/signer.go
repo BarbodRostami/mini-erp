@@ -15,13 +15,13 @@ import (
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/authtoken"
 )
 
-// Signer issues EdDSA access tokens with a fixed lifetime.
+// Signer توکن‌های دسترسی EdDSA را با عمر ثابت صادر می‌کند.
 type Signer struct {
 	privateKey ed25519.PrivateKey
 	accessTTL  time.Duration
 }
 
-// NewSigner validates privateKey and accessTTL and returns a Signer.
+// NewSigner کلید خصوصی و accessTTL را اعتبارسنجی می‌کند و یک Signer برمی‌گرداند.
 func NewSigner(privateKey ed25519.PrivateKey, accessTTL time.Duration) (*Signer, error) {
 	if len(privateKey) != ed25519.PrivateKeySize {
 		return nil, fmt.Errorf("%w: private key must be %d bytes, got %d", authtoken.ErrInvalidKey, ed25519.PrivateKeySize, len(privateKey))
@@ -32,8 +32,8 @@ func NewSigner(privateKey ed25519.PrivateKey, accessTTL time.Duration) (*Signer,
 	return &Signer{privateKey: privateKey, accessTTL: accessTTL}, nil
 }
 
-// LoadSigner parses a base64-encoded 32-byte Ed25519 seed. When encodedKey is
-// empty it generates an ephemeral key and logs a warning.
+// LoadSigner یک seed ۳۲ بایتی Ed25519 با کدگذاری base64 را تجزیه می‌کند. وقتی
+// encodedKey خالی باشد یک کلید موقت می‌سازد و هشدار لاگ می‌کند.
 func LoadSigner(encodedKey string, accessTTL time.Duration, logger *slog.Logger) (*Signer, error) {
 	if accessTTL <= 0 {
 		return nil, errors.New("auth: access token ttl must be positive")
@@ -61,18 +61,19 @@ func LoadSigner(encodedKey string, accessTTL time.Duration, logger *slog.Logger)
 	return NewSigner(privateKey, accessTTL)
 }
 
-// PublicKey returns the Ed25519 public key used to verify access tokens.
+// PublicKey کلید عمومی Ed25519 را که برای اعتبارسنجی توکن‌های دسترسی استفاده
+// می‌شود برمی‌گرداند.
 func (s *Signer) PublicKey() ed25519.PublicKey {
 	return s.privateKey.Public().(ed25519.PublicKey)
 }
 
-// AccessTTL returns the configured access token lifetime.
+// AccessTTL عمر پیکربندی‌شده توکن دسترسی را برمی‌گرداند.
 func (s *Signer) AccessTTL() time.Duration {
 	return s.accessTTL
 }
 
-// IssueAccessToken creates a signed JWT for user and sessionID with
-// sub/sid/role/username claims.
+// IssueAccessToken یک JWT امضاشده برای کاربر و sessionID با claimهای
+// sub/sid/role/username می‌سازد.
 func (s *Signer) IssueAccessToken(user authstore.User, sessionID uuid.UUID) (string, error) {
 	if s == nil || len(s.privateKey) != ed25519.PrivateKeySize {
 		return "", fmt.Errorf("%w: signer is not initialized", authtoken.ErrInvalidKey)

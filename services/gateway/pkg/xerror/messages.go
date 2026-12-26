@@ -1,20 +1,21 @@
 package xerror
 
-// codeMessages holds the Persian message for every catalog error code.
+// codeMessages پیام فارسی هر کد خطای کاتالوگ را نگه می‌دارد.
 var codeMessages = map[Code]string{
-	CodeBadRequest:       "درخواست نامعتبر است.",
-	CodeValidation:       "اطلاعات ورودی نامعتبر است.",
-	CodeUnauthorized:     "احراز هویت نامعتبر یا منقضی است.",
-	CodeForbidden:        "دسترسی به این عملیات مجاز نیست.",
-	CodeNotFound:         "مورد درخواستی یافت نشد.",
-	CodeMethodNotAllowed: "متد درخواست برای این مسیر مجاز نیست.",
-	CodeConflict:         "این مورد از قبل وجود دارد.",
-	CodeInternal:         "خطای داخلی سرور رخ داد.",
+	CodeBadRequest:             "درخواست نامعتبر است.",
+	CodeValidation:             "اطلاعات ورودی نامعتبر است.",
+	CodeInvalidCurrentPassword: "رمز عبور فعلی نادرست است.",
+	CodeUnauthorized:           "احراز هویت نامعتبر یا منقضی است.",
+	CodeForbidden:              "دسترسی به این عملیات مجاز نیست.",
+	CodeNotFound:               "مورد درخواستی یافت نشد.",
+	CodeMethodNotAllowed:       "متد درخواست برای این مسیر مجاز نیست.",
+	CodeConflict:               "این مورد از قبل وجود دارد.",
+	CodeInternal:               "خطای داخلی سرور رخ داد.",
 }
 
 const defaultMessage = "خطای ناشناخته رخ داد."
 
-// Message returns the Persian catalog message for code.
+// Message پیام فارسی کاتالوگ را برای کد برمی‌گرداند.
 func Message(code Code) string {
 	if msg, ok := codeMessages[code]; ok {
 		return msg
@@ -22,8 +23,8 @@ func Message(code Code) string {
 	return defaultMessage
 }
 
-// validationTagMessages holds Persian messages for validator tags. More tags
-// can be added here as future tasks need them.
+// validationTagMessages پیام‌های فارسی تگ‌های validator را نگه می‌دارد. در صورت
+// نیاز تسک‌های آینده می‌توان تگ‌های بیشتری اینجا اضافه کرد.
 var validationTagMessages = map[string]string{
 	"required": "این فیلد الزامی است.",
 	"min":      "مقدار این فیلد نباید کمتر از %s باشد.",
