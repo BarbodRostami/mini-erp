@@ -58,6 +58,14 @@ func (stubService) PostJournal(_ context.Context, input ledger.PostJournalInput,
 	}, false, nil
 }
 
+func (stubService) ReverseJournal(_ context.Context, input ledger.ReverseJournalInput, _ string) (ledger.Journal, bool, error) {
+	return ledger.Journal{
+		ID:          uuid.MustParse("33333333-3333-3333-3333-333333333333"),
+		Number:      2,
+		Description: input.Description,
+	}, false, nil
+}
+
 func (stubService) GetJournal(_ context.Context, id string) (ledger.Journal, error) {
 	return ledger.Journal{ID: uuid.MustParse(id), Number: 1}, nil
 }
@@ -67,6 +75,14 @@ func (stubService) ListJournals(context.Context, ledger.ListJournalsInput) ([]le
 		ID:     uuid.MustParse("22222222-2222-2222-2222-222222222222"),
 		Number: 1,
 	}}, nil
+}
+
+func (stubService) LockPeriod(_ context.Context, period, _ string) (ledger.PeriodLock, error) {
+	return ledger.PeriodLock{Period: period, LockedAt: time.Unix(1700000000, 0).UTC()}, nil
+}
+
+func (stubService) ListPeriodLocks(context.Context) ([]ledger.PeriodLock, error) {
+	return []ledger.PeriodLock{{Period: "2026-03", LockedAt: time.Unix(1700000000, 0).UTC()}}, nil
 }
 
 func TestLoadConfig(t *testing.T) {

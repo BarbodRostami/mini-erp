@@ -62,6 +62,22 @@ type fakeStore struct {
 	listJournalsInput ListJournalsInput
 	listJournalsRes   []Journal
 	listJournalsErr   error
+
+	reversalLookupCalls int
+	reversalLookupID    uuid.UUID
+	reversalRes         Journal
+	reversalFound       bool
+	reversalErr         error
+
+	lockPeriodCalls int
+	lockPeriodValue string
+	lockPeriodAudit AuditLog
+	lockPeriodRes   PeriodLock
+	lockPeriodErr   error
+
+	listPeriodLocksCalls int
+	listPeriodLocksRes   []PeriodLock
+	listPeriodLocksErr   error
 }
 
 func (f *fakeStore) CreateAccount(_ context.Context, account Account, audit AuditLog) (Account, error) {
@@ -141,6 +157,30 @@ func (f *fakeStore) ListJournals(_ context.Context, input ListJournalsInput) ([]
 	f.listJournalsCalls++
 	f.listJournalsInput = input
 	return f.listJournalsRes, f.listJournalsErr
+}
+
+func (f *fakeStore) GetJournalByReversalOfID(_ context.Context, journalID uuid.UUID) (Journal, bool, error) {
+	f.reversalLookupCalls++
+	f.reversalLookupID = journalID
+	return f.reversalRes, f.reversalFound, f.reversalErr
+}
+
+func (f *fakeStore) LockPeriod(_ context.Context, period string, audit AuditLog) (PeriodLock, error) {
+	f.lockPeriodCalls++
+	f.lockPeriodValue = period
+	f.lockPeriodAudit = audit
+	if f.lockPeriodErr != nil {
+		return PeriodLock{}, f.lockPeriodErr
+	}
+	if f.lockPeriodRes.Period != "" {
+		return f.lockPeriodRes, nil
+	}
+	return PeriodLock{Period: period}, nil
+}
+
+func (f *fakeStore) ListPeriodLocks(_ context.Context) ([]PeriodLock, error) {
+	f.listPeriodLocksCalls++
+	return f.listPeriodLocksRes, f.listPeriodLocksErr
 }
 
 func newTestService(t *testing.T, store Store) Service {
@@ -845,6 +885,440 @@ func TestListJournalsValidationAndStoreError(t *testing.T) {
 	boom := errors.New("boom")
 	svc := newTestService(t, &fakeStore{listJournalsErr: boom})
 	if _, err := svc.ListJournals(context.Background(), ListJournalsInput{}); !errors.Is(err, boom) {
+		t.Fatalf("expected store error, got %v", err)
+	}
+}
+
+func sampleTargetJournal(id uuid.UUID) Journal {
+	return Journal{
+		ID:               id,
+		Number:           12,
+		PostingDate:      time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC),
+		Description:      "Original entry",
+		Currency:         "IRR",
+		TotalDebitMinor:  500,
+		TotalCreditMinor: 500,
+		Lines: []JournalLine{
+			{
+				ID:          uuid.MustParse("88888888-8888-8888-8888-888888888888"),
+				AccountID:   uuid.MustParse("99999999-9999-9999-9999-999999999999"),
+				Side:        EntrySideDebit,
+				AmountMinor: 500,
+				Description: "Debit line",
+				LineNo:      1,
+			},
+			{
+				ID:          uuid.MustParse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+				AccountID:   uuid.MustParse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+				Side:        EntrySideCredit,
+				AmountMinor: 500,
+				Description: "Credit line",
+				LineNo:      2,
+			},
+		},
+	}
+}
+
+func validReverseInput(targetID uuid.UUID) ReverseJournalInput {
+	return ReverseJournalInput{
+		JournalID:      "  " + targetID.String() + "  ",
+		PostingDate:    " 2026-04-01 ",
+		Description:    "  ",
+		IdempotencyKey: "  rev-key  ",
+	}
+}
+
+func TestReverseJournalSuccess(t *testing.T) {
+	targetID := uuid.New()
+	target := sampleTargetJournal(targetID)
+	reversalID := uuid.New()
+	store := &fakeStore{
+		getJournalRes: target,
+		postRes:       Journal{ID: reversalID, Number: 13, ReversalOfID: &targetID},
+	}
+	svc := newTestService(t, store)
+
+	journal, replay, err := svc.ReverseJournal(context.Background(), validReverseInput(targetID), "  alice  ")
+	if err != nil {
+		t.Fatalf("ReverseJournal: %v", err)
+	}
+	if replay {
+		t.Fatal("expected replay=false")
+	}
+	if journal.ID != reversalID || journal.Number != 13 {
+		t.Fatalf("unexpected returned journal: %+v", journal)
+	}
+	if store.getJournalID != targetID || store.reversalLookupID != targetID || store.reversalLookupCalls != 1 {
+		t.Fatalf("unexpected target lookup: get=%v reversal=%v calls=%d",
+			store.getJournalID, store.reversalLookupID, store.reversalLookupCalls)
+	}
+	if store.replayLookupCalls != 1 || store.replayLookupKey != "rev-key" {
+		t.Fatalf("unexpected idempotency lookup: calls=%d key=%q", store.replayLookupCalls, store.replayLookupKey)
+	}
+	if store.periodLockedCalls != 1 || store.period != "2026-04" {
+		t.Fatalf("unexpected period lock check: calls=%d period=%q", store.periodLockedCalls, store.period)
+	}
+	if store.postCalls != 1 {
+		t.Fatalf("post calls = %d, want 1", store.postCalls)
+	}
+
+	posted := store.postJournal
+	if posted.ID == uuid.Nil || posted.ID == targetID {
+		t.Fatalf("unexpected reversal journal ID: %v", posted.ID)
+	}
+	if posted.PostingDate.Format("2006-01-02") != "2026-04-01" {
+		t.Fatalf("posting date = %v", posted.PostingDate)
+	}
+	if posted.Description != "Reversal of journal #12" {
+		t.Fatalf("description = %q", posted.Description)
+	}
+	if posted.Currency != "IRR" {
+		t.Fatalf("currency = %q, want IRR", posted.Currency)
+	}
+	if posted.ReversalOfID == nil || *posted.ReversalOfID != targetID {
+		t.Fatalf("reversal_of_id = %v, want %v", posted.ReversalOfID, targetID)
+	}
+	if posted.TotalDebitMinor != 500 || posted.TotalCreditMinor != 500 {
+		t.Fatalf("unexpected totals: %d %d", posted.TotalDebitMinor, posted.TotalCreditMinor)
+	}
+	if posted.IdempotencyKey != "rev-key" {
+		t.Fatalf("idempotency key = %q, want rev-key", posted.IdempotencyKey)
+	}
+	if len(posted.Lines) != 2 {
+		t.Fatalf("lines len = %d, want 2", len(posted.Lines))
+	}
+	first, second := posted.Lines[0], posted.Lines[1]
+	if first.Side != EntrySideCredit || second.Side != EntrySideDebit {
+		t.Fatalf("expected reversed sides, got %q %q", first.Side, second.Side)
+	}
+	if first.AmountMinor != 500 || second.AmountMinor != 500 {
+		t.Fatalf("unexpected amounts: %d %d", first.AmountMinor, second.AmountMinor)
+	}
+	if first.AccountID != target.Lines[0].AccountID || second.AccountID != target.Lines[1].AccountID {
+		t.Fatalf("unexpected accounts: %v %v", first.AccountID, second.AccountID)
+	}
+	if first.Description != "Debit line" || second.Description != "Credit line" {
+		t.Fatalf("unexpected line descriptions: %q %q", first.Description, second.Description)
+	}
+	if first.LineNo != 1 || second.LineNo != 2 {
+		t.Fatalf("unexpected line numbers: %d %d", first.LineNo, second.LineNo)
+	}
+	if first.ID == target.Lines[0].ID || second.ID == target.Lines[1].ID || first.ID == uuid.Nil || second.ID == uuid.Nil {
+		t.Fatalf("expected new line IDs, got %v %v", first.ID, second.ID)
+	}
+	if target.Lines[0].Side != EntrySideDebit || target.Lines[1].Side != EntrySideCredit {
+		t.Fatal("original journal lines must not be mutated")
+	}
+
+	audit := store.postAudit
+	if audit.ActorID != "alice" || audit.Action != "journal.reverse" ||
+		audit.EntityType != "journal" || audit.EntityID != posted.ID.String() {
+		t.Fatalf("unexpected audit: %+v", audit)
+	}
+	if audit.Metadata["reversal_of_id"] != targetID.String() ||
+		audit.Metadata["posting_date"] != "2026-04-01" ||
+		audit.Metadata["idempotency_key"] != "rev-key" {
+		t.Fatalf("unexpected audit metadata: %+v", audit.Metadata)
+	}
+}
+
+func TestReverseJournalCustomDescription(t *testing.T) {
+	targetID := uuid.New()
+	target := sampleTargetJournal(targetID)
+	store := &fakeStore{getJournalRes: target}
+	svc := newTestService(t, store)
+	input := validReverseInput(targetID)
+	input.Description = "  Correcting entry  "
+
+	if _, _, err := svc.ReverseJournal(context.Background(), input, "alice"); err != nil {
+		t.Fatalf("ReverseJournal: %v", err)
+	}
+	if store.postJournal.Description != "Correcting entry" {
+		t.Fatalf("description = %q, want Correcting entry", store.postJournal.Description)
+	}
+}
+
+func TestReverseJournalReversalOfReversal(t *testing.T) {
+	targetID := uuid.New()
+	originalID := uuid.New()
+	target := sampleTargetJournal(targetID)
+	target.ReversalOfID = &originalID
+	store := &fakeStore{getJournalRes: target}
+	svc := newTestService(t, store)
+
+	_, _, err := svc.ReverseJournal(context.Background(), validReverseInput(targetID), "alice")
+	requireDomainError(t, err, KindFailedPrecondition, ReasonCannotReverseReversal)
+	if store.reversalLookupCalls != 0 || store.postCalls != 0 {
+		t.Fatalf("unexpected store calls: reversalLookup=%d post=%d", store.reversalLookupCalls, store.postCalls)
+	}
+}
+
+func TestReverseJournalAlreadyReversed(t *testing.T) {
+	targetID := uuid.New()
+	store := &fakeStore{
+		getJournalRes: sampleTargetJournal(targetID),
+		reversalFound: true,
+		reversalRes:   Journal{ID: uuid.New()},
+	}
+	svc := newTestService(t, store)
+
+	_, _, err := svc.ReverseJournal(context.Background(), validReverseInput(targetID), "alice")
+	requireDomainError(t, err, KindFailedPrecondition, ReasonJournalAlreadyReversed)
+	if store.reversalLookupID != targetID || store.postCalls != 0 {
+		t.Fatalf("unexpected store calls: reversalID=%v post=%d", store.reversalLookupID, store.postCalls)
+	}
+}
+
+func TestReverseJournalMissing(t *testing.T) {
+	targetID := uuid.New()
+	store := &fakeStore{getJournalErr: NotFound(ReasonNotFound, "journal not found")}
+	svc := newTestService(t, store)
+
+	_, _, err := svc.ReverseJournal(context.Background(), validReverseInput(targetID), "alice")
+	requireDomainError(t, err, KindNotFound, ReasonNotFound)
+	if store.postCalls != 0 {
+		t.Fatalf("post calls = %d, want 0", store.postCalls)
+	}
+}
+
+func TestReverseJournalInvalidIDAndValidation(t *testing.T) {
+	for _, rawID := range []string{"", "  ", "not-a-uuid", uuid.Nil.String()} {
+		store := &fakeStore{}
+		svc := newTestService(t, store)
+		input := ReverseJournalInput{JournalID: rawID, PostingDate: "2026-04-01"}
+		_, _, err := svc.ReverseJournal(context.Background(), input, "alice")
+		if !IsKind(err, KindInvalidArgument) {
+			t.Fatalf("id %q: expected invalid argument, got %v", rawID, err)
+		}
+		if store.getJournalCalls != 0 || store.postCalls != 0 {
+			t.Fatalf("id %q: unexpected store calls get=%d post=%d", rawID, store.getJournalCalls, store.postCalls)
+		}
+	}
+
+	targetID := uuid.New()
+	tests := []struct {
+		name   string
+		mutate func(*ReverseJournalInput)
+	}{
+		{name: "empty posting date", mutate: func(in *ReverseJournalInput) { in.PostingDate = " " }},
+		{name: "bad posting date", mutate: func(in *ReverseJournalInput) { in.PostingDate = "2026-4-01" }},
+		{name: "invalid calendar date", mutate: func(in *ReverseJournalInput) { in.PostingDate = "2026-02-30" }},
+		{name: "long description", mutate: func(in *ReverseJournalInput) {
+			in.Description = strings.Repeat("d", MaxJournalDescriptionLength+1)
+		}},
+		{name: "long idempotency key", mutate: func(in *ReverseJournalInput) {
+			in.IdempotencyKey = strings.Repeat("k", MaxIdempotencyKeyLength+1)
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			input := validReverseInput(targetID)
+			tc.mutate(&input)
+			store := &fakeStore{getJournalRes: sampleTargetJournal(targetID)}
+			svc := newTestService(t, store)
+			_, _, err := svc.ReverseJournal(context.Background(), input, "alice")
+			if !IsKind(err, KindInvalidArgument) {
+				t.Fatalf("expected invalid argument, got %v", err)
+			}
+			if store.postCalls != 0 {
+				t.Fatalf("post calls = %d, want 0", store.postCalls)
+			}
+		})
+	}
+}
+
+func TestReverseJournalLockedPeriod(t *testing.T) {
+	targetID := uuid.New()
+	store := &fakeStore{
+		getJournalRes: sampleTargetJournal(targetID),
+		periodLocked:  true,
+	}
+	svc := newTestService(t, store)
+
+	_, _, err := svc.ReverseJournal(context.Background(), validReverseInput(targetID), "alice")
+	requireDomainError(t, err, KindFailedPrecondition, ReasonPeriodLocked)
+	if store.period != "2026-04" || store.postCalls != 0 {
+		t.Fatalf("period=%q post=%d", store.period, store.postCalls)
+	}
+}
+
+func TestReverseJournalIdempotentReplay(t *testing.T) {
+	targetID := uuid.New()
+	existingID := uuid.New()
+	existing := Journal{
+		ID:           existingID,
+		Number:       20,
+		ReversalOfID: &targetID,
+	}
+	store := &fakeStore{
+		getJournalRes: sampleTargetJournal(targetID),
+		replayFound:   true,
+		replayRes:     existing,
+		periodLocked:  true,
+	}
+	svc := newTestService(t, store)
+
+	journal, replay, err := svc.ReverseJournal(context.Background(), validReverseInput(targetID), "alice")
+	if err != nil {
+		t.Fatalf("ReverseJournal replay: %v", err)
+	}
+	if !replay || journal.ID != existingID || journal.Number != 20 {
+		t.Fatalf("unexpected replay result: replay=%v journal=%+v", replay, journal)
+	}
+	if store.replayLookupKey != "rev-key" {
+		t.Fatalf("lookup key = %q, want rev-key", store.replayLookupKey)
+	}
+	if store.getJournalCalls != 0 || store.reversalLookupCalls != 0 || store.periodLockedCalls != 0 || store.postCalls != 0 {
+		t.Fatalf("replay must short-circuit: get=%d reversal=%d locked=%d post=%d",
+			store.getJournalCalls, store.reversalLookupCalls, store.periodLockedCalls, store.postCalls)
+	}
+}
+
+func TestReverseJournalIdempotencyKeyConflict(t *testing.T) {
+	targetID := uuid.New()
+	otherID := uuid.New()
+	tests := []struct {
+		name     string
+		existing Journal
+	}{
+		{name: "regular journal with key", existing: Journal{ID: uuid.New(), Number: 3}},
+		{name: "reversal of another journal", existing: Journal{ID: uuid.New(), Number: 4, ReversalOfID: &otherID}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &fakeStore{
+				getJournalRes: sampleTargetJournal(targetID),
+				replayFound:   true,
+				replayRes:     tc.existing,
+			}
+			svc := newTestService(t, store)
+			_, _, err := svc.ReverseJournal(context.Background(), validReverseInput(targetID), "alice")
+			requireDomainError(t, err, KindConflict, ReasonIdempotencyKeyConflict)
+			if store.getJournalCalls != 0 || store.postCalls != 0 {
+				t.Fatalf("unexpected store calls: get=%d post=%d", store.getJournalCalls, store.postCalls)
+			}
+		})
+	}
+}
+
+func TestReverseJournalStoreErrors(t *testing.T) {
+	targetID := uuid.New()
+	boom := errors.New("boom")
+
+	store := &fakeStore{replayLookupErr: boom}
+	svc := newTestService(t, store)
+	if _, _, err := svc.ReverseJournal(context.Background(), validReverseInput(targetID), "alice"); !errors.Is(err, boom) {
+		t.Fatalf("expected replay lookup error, got %v", err)
+	}
+
+	store = &fakeStore{getJournalErr: boom}
+	svc = newTestService(t, store)
+	if _, _, err := svc.ReverseJournal(context.Background(), validReverseInput(targetID), "alice"); !errors.Is(err, boom) {
+		t.Fatalf("expected get journal error, got %v", err)
+	}
+
+	store = &fakeStore{getJournalRes: sampleTargetJournal(targetID), reversalErr: boom}
+	svc = newTestService(t, store)
+	if _, _, err := svc.ReverseJournal(context.Background(), validReverseInput(targetID), "alice"); !errors.Is(err, boom) {
+		t.Fatalf("expected reversal lookup error, got %v", err)
+	}
+
+	store = &fakeStore{getJournalRes: sampleTargetJournal(targetID), periodLockedErr: boom}
+	svc = newTestService(t, store)
+	if _, _, err := svc.ReverseJournal(context.Background(), validReverseInput(targetID), "alice"); !errors.Is(err, boom) {
+		t.Fatalf("expected period lock error, got %v", err)
+	}
+
+	store = &fakeStore{getJournalRes: sampleTargetJournal(targetID), postErr: boom}
+	svc = newTestService(t, store)
+	if _, _, err := svc.ReverseJournal(context.Background(), validReverseInput(targetID), "alice"); !errors.Is(err, boom) {
+		t.Fatalf("expected post error, got %v", err)
+	}
+}
+
+func TestLockPeriodNew(t *testing.T) {
+	ts := time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC)
+	store := &fakeStore{lockPeriodRes: PeriodLock{Period: "2026-03", LockedAt: ts}}
+	svc := newTestService(t, store)
+
+	lock, err := svc.LockPeriod(context.Background(), " 2026-03 ", "  alice  ")
+	if err != nil {
+		t.Fatalf("LockPeriod: %v", err)
+	}
+	if lock.Period != "2026-03" || !lock.LockedAt.Equal(ts) {
+		t.Fatalf("unexpected lock: %+v", lock)
+	}
+	if store.lockPeriodCalls != 1 || store.lockPeriodValue != "2026-03" {
+		t.Fatalf("unexpected store call: calls=%d period=%q", store.lockPeriodCalls, store.lockPeriodValue)
+	}
+	audit := store.lockPeriodAudit
+	if audit.ActorID != "alice" || audit.Action != "period.lock" ||
+		audit.EntityType != "period_lock" || audit.EntityID != "2026-03" {
+		t.Fatalf("unexpected audit: %+v", audit)
+	}
+	if audit.Metadata["period"] != "2026-03" {
+		t.Fatalf("unexpected audit metadata: %+v", audit.Metadata)
+	}
+}
+
+func TestLockPeriodIdempotentDuplicate(t *testing.T) {
+	ts := time.Date(2026, 3, 1, 8, 30, 0, 0, time.UTC)
+	store := &fakeStore{lockPeriodRes: PeriodLock{Period: "2026-03", LockedAt: ts}}
+	svc := newTestService(t, store)
+
+	lock, err := svc.LockPeriod(context.Background(), "2026-03", "alice")
+	if err != nil {
+		t.Fatalf("LockPeriod duplicate: %v", err)
+	}
+	if !lock.LockedAt.Equal(ts) || store.lockPeriodCalls != 1 {
+		t.Fatalf("expected existing lock, got %+v calls=%d", lock, store.lockPeriodCalls)
+	}
+}
+
+func TestLockPeriodInvalid(t *testing.T) {
+	for _, period := range []string{"", "  ", "2026-3", "2026-00", "2026-13", "2026/03", "2026-03-01", "not-a-period", "26-03"} {
+		store := &fakeStore{}
+		svc := newTestService(t, store)
+		_, err := svc.LockPeriod(context.Background(), period, "alice")
+		if !IsKind(err, KindInvalidArgument) {
+			t.Fatalf("period %q: expected invalid argument, got %v", period, err)
+		}
+		if store.lockPeriodCalls != 0 {
+			t.Fatalf("period %q: store lock calls = %d, want 0", period, store.lockPeriodCalls)
+		}
+	}
+}
+
+func TestLockPeriodStoreError(t *testing.T) {
+	boom := errors.New("boom")
+	svc := newTestService(t, &fakeStore{lockPeriodErr: boom})
+	if _, err := svc.LockPeriod(context.Background(), "2026-03", "alice"); !errors.Is(err, boom) {
+		t.Fatalf("expected store error, got %v", err)
+	}
+}
+
+func TestListPeriodLocks(t *testing.T) {
+	want := []PeriodLock{
+		{Period: "2026-01", LockedAt: time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)},
+		{Period: "2026-03", LockedAt: time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC)},
+	}
+	store := &fakeStore{listPeriodLocksRes: want}
+	svc := newTestService(t, store)
+
+	got, err := svc.ListPeriodLocks(context.Background())
+	if err != nil {
+		t.Fatalf("ListPeriodLocks: %v", err)
+	}
+	if len(got) != 2 || got[0].Period != "2026-01" || got[1].Period != "2026-03" {
+		t.Fatalf("unexpected locks: %+v", got)
+	}
+	if store.listPeriodLocksCalls != 1 {
+		t.Fatalf("list period locks calls = %d, want 1", store.listPeriodLocksCalls)
+	}
+
+	boom := errors.New("boom")
+	svc = newTestService(t, &fakeStore{listPeriodLocksErr: boom})
+	if _, err := svc.ListPeriodLocks(context.Background()); !errors.Is(err, boom) {
 		t.Fatalf("expected store error, got %v", err)
 	}
 }

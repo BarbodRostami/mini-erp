@@ -17,13 +17,16 @@ import (
 )
 
 type fakeService struct {
-	createAccountFn func(context.Context, ledger.CreateAccountInput, string) (ledger.Account, error)
-	getAccountFn    func(context.Context, string) (ledger.Account, error)
-	listAccountsFn  func(context.Context, ledger.ListAccountsInput) ([]ledger.Account, error)
-	deactivateFn    func(context.Context, string, string) (ledger.Account, error)
-	postJournalFn   func(context.Context, ledger.PostJournalInput, string) (ledger.Journal, bool, error)
-	getJournalFn    func(context.Context, string) (ledger.Journal, error)
-	listJournalsFn  func(context.Context, ledger.ListJournalsInput) ([]ledger.Journal, error)
+	createAccountFn   func(context.Context, ledger.CreateAccountInput, string) (ledger.Account, error)
+	getAccountFn      func(context.Context, string) (ledger.Account, error)
+	listAccountsFn    func(context.Context, ledger.ListAccountsInput) ([]ledger.Account, error)
+	deactivateFn      func(context.Context, string, string) (ledger.Account, error)
+	postJournalFn     func(context.Context, ledger.PostJournalInput, string) (ledger.Journal, bool, error)
+	reverseJournalFn  func(context.Context, ledger.ReverseJournalInput, string) (ledger.Journal, bool, error)
+	getJournalFn      func(context.Context, string) (ledger.Journal, error)
+	listJournalsFn    func(context.Context, ledger.ListJournalsInput) ([]ledger.Journal, error)
+	lockPeriodFn      func(context.Context, string, string) (ledger.PeriodLock, error)
+	listPeriodLocksFn func(context.Context) ([]ledger.PeriodLock, error)
 }
 
 func (f *fakeService) CreateAccount(ctx context.Context, input ledger.CreateAccountInput, actorID string) (ledger.Account, error) {
@@ -61,6 +64,13 @@ func (f *fakeService) PostJournal(ctx context.Context, input ledger.PostJournalI
 	return f.postJournalFn(ctx, input, actorID)
 }
 
+func (f *fakeService) ReverseJournal(ctx context.Context, input ledger.ReverseJournalInput, actorID string) (ledger.Journal, bool, error) {
+	if f.reverseJournalFn == nil {
+		return ledger.Journal{}, false, errors.New("unexpected ReverseJournal call")
+	}
+	return f.reverseJournalFn(ctx, input, actorID)
+}
+
 func (f *fakeService) GetJournal(ctx context.Context, id string) (ledger.Journal, error) {
 	if f.getJournalFn == nil {
 		return ledger.Journal{}, errors.New("unexpected GetJournal call")
@@ -73,6 +83,20 @@ func (f *fakeService) ListJournals(ctx context.Context, input ledger.ListJournal
 		return nil, errors.New("unexpected ListJournals call")
 	}
 	return f.listJournalsFn(ctx, input)
+}
+
+func (f *fakeService) LockPeriod(ctx context.Context, period, actorID string) (ledger.PeriodLock, error) {
+	if f.lockPeriodFn == nil {
+		return ledger.PeriodLock{}, errors.New("unexpected LockPeriod call")
+	}
+	return f.lockPeriodFn(ctx, period, actorID)
+}
+
+func (f *fakeService) ListPeriodLocks(ctx context.Context) ([]ledger.PeriodLock, error) {
+	if f.listPeriodLocksFn == nil {
+		return nil, errors.New("unexpected ListPeriodLocks call")
+	}
+	return f.listPeriodLocksFn(ctx)
 }
 
 func contextWithActor(actorID string) context.Context {
@@ -319,10 +343,175 @@ func TestErrorMapping(t *testing.T) {
 }
 
 func TestUnimplementedMethods(t *testing.T) {
-	_, err := New(&fakeService{}).ReverseJournal(context.Background(), &ledgerv1.ReverseJournalRequest{})
+	_, err := New(&fakeService{}).GetTrialBalance(context.Background(), &ledgerv1.GetTrialBalanceRequest{})
 	if status.Code(err) != codes.Unimplemented {
-		t.Fatalf("ReverseJournal code = %s, want Unimplemented", status.Code(err))
+		t.Fatalf("GetTrialBalance code = %s, want Unimplemented", status.Code(err))
 	}
+}
+
+func samplePeriodLock(period string) ledger.PeriodLock {
+	return ledger.PeriodLock{
+		Period:   period,
+		LockedAt: time.Date(2026, 3, 31, 12, 30, 0, 0, time.UTC),
+	}
+}
+
+func TestReverseJournalSuccess(t *testing.T) {
+	var gotInput ledger.ReverseJournalInput
+	var gotActor string
+	want := sampleJournal()
+	svc := &fakeService{reverseJournalFn: func(_ context.Context, input ledger.ReverseJournalInput, actorID string) (ledger.Journal, bool, error) {
+		gotInput = input
+		gotActor = actorID
+		return want, false, nil
+	}}
+	server := New(svc)
+
+	resp, err := server.ReverseJournal(contextWithActor("  alice  "), &ledgerv1.ReverseJournalRequest{
+		JournalId:      want.ReversalOfID.String(),
+		PostingDate:    "2026-04-01",
+		Description:    "Correction",
+		IdempotencyKey: "rev-1",
+	})
+	if err != nil {
+		t.Fatalf("ReverseJournal: %v", err)
+	}
+	if gotActor != "alice" {
+		t.Fatalf("actor = %q, want alice", gotActor)
+	}
+	if gotInput.JournalID != want.ReversalOfID.String() || gotInput.PostingDate != "2026-04-01" ||
+		gotInput.Description != "Correction" || gotInput.IdempotencyKey != "rev-1" {
+		t.Fatalf("unexpected forwarded input: %+v", gotInput)
+	}
+	if resp.GetIdempotentReplay() {
+		t.Fatal("expected idempotent_replay=false")
+	}
+	journal := resp.GetJournal()
+	if journal.GetId() != want.ID.String() || journal.GetNumber() != want.Number ||
+		journal.GetReversalOfId() != want.ReversalOfID.String() ||
+		journal.GetPostingDate() != "2026-03-15" || len(journal.GetLines()) != 2 {
+		t.Fatalf("unexpected response journal: %+v", journal)
+	}
+}
+
+func TestReverseJournalReplayFlag(t *testing.T) {
+	svc := &fakeService{reverseJournalFn: func(context.Context, ledger.ReverseJournalInput, string) (ledger.Journal, bool, error) {
+		return sampleJournal(), true, nil
+	}}
+	resp, err := New(svc).ReverseJournal(context.Background(), &ledgerv1.ReverseJournalRequest{})
+	if err != nil {
+		t.Fatalf("ReverseJournal: %v", err)
+	}
+	if !resp.GetIdempotentReplay() {
+		t.Fatal("expected idempotent_replay=true")
+	}
+}
+
+func TestReverseJournalErrorMapping(t *testing.T) {
+	tests := []struct {
+		err        error
+		wantCode   codes.Code
+		wantReason ledger.Reason
+	}{
+		{
+			err:        ledger.NotFound(ledger.ReasonNotFound, "journal not found"),
+			wantCode:   codes.NotFound,
+			wantReason: ledger.ReasonNotFound,
+		},
+		{
+			err:        ledger.FailedPrecondition(ledger.ReasonCannotReverseReversal, "cannot reverse a reversal journal"),
+			wantCode:   codes.FailedPrecondition,
+			wantReason: ledger.ReasonCannotReverseReversal,
+		},
+		{
+			err:        ledger.FailedPrecondition(ledger.ReasonJournalAlreadyReversed, "journal already reversed"),
+			wantCode:   codes.FailedPrecondition,
+			wantReason: ledger.ReasonJournalAlreadyReversed,
+		},
+		{
+			err:        ledger.FailedPrecondition(ledger.ReasonPeriodLocked, "accounting period is locked"),
+			wantCode:   codes.FailedPrecondition,
+			wantReason: ledger.ReasonPeriodLocked,
+		},
+		{
+			err:        ledger.Conflict(ledger.ReasonIdempotencyKeyConflict, "idempotency key already used"),
+			wantCode:   codes.Aborted,
+			wantReason: ledger.ReasonIdempotencyKeyConflict,
+		},
+	}
+	for _, tc := range tests {
+		svc := &fakeService{reverseJournalFn: func(context.Context, ledger.ReverseJournalInput, string) (ledger.Journal, bool, error) {
+			return ledger.Journal{}, false, tc.err
+		}}
+		_, err := New(svc).ReverseJournal(context.Background(), &ledgerv1.ReverseJournalRequest{})
+		requireErrorInfo(t, err, tc.wantCode, tc.wantReason)
+	}
+}
+
+func TestLockPeriod(t *testing.T) {
+	want := samplePeriodLock("2026-03")
+	var gotPeriod, gotActor string
+	svc := &fakeService{lockPeriodFn: func(_ context.Context, period, actorID string) (ledger.PeriodLock, error) {
+		gotPeriod = period
+		gotActor = actorID
+		return want, nil
+	}}
+	resp, err := New(svc).LockPeriod(contextWithActor("  alice  "), &ledgerv1.LockPeriodRequest{Period: " 2026-03 "})
+	if err != nil {
+		t.Fatalf("LockPeriod: %v", err)
+	}
+	if gotPeriod != " 2026-03 " || gotActor != "alice" {
+		t.Fatalf("unexpected forwarded values: period=%q actor=%q", gotPeriod, gotActor)
+	}
+	lock := resp.GetLock()
+	if lock.GetPeriod() != "2026-03" || lock.GetLockedAt() == nil ||
+		!lock.GetLockedAt().AsTime().Equal(want.LockedAt) {
+		t.Fatalf("unexpected lock response: %+v", lock)
+	}
+
+	svc = &fakeService{lockPeriodFn: func(context.Context, string, string) (ledger.PeriodLock, error) {
+		return ledger.PeriodLock{}, ledger.InvalidArgument("period must be in YYYY-MM format")
+	}}
+	_, err = New(svc).LockPeriod(context.Background(), &ledgerv1.LockPeriodRequest{Period: "bad"})
+	requireErrorInfo(t, err, codes.InvalidArgument, ledger.ReasonInvalidArgument)
+}
+
+func TestListPeriodLocks(t *testing.T) {
+	want := []ledger.PeriodLock{samplePeriodLock("2026-01"), samplePeriodLock("2026-03")}
+	svc := &fakeService{listPeriodLocksFn: func(context.Context) ([]ledger.PeriodLock, error) {
+		return want, nil
+	}}
+	resp, err := New(svc).ListPeriodLocks(context.Background(), &ledgerv1.ListPeriodLocksRequest{})
+	if err != nil {
+		t.Fatalf("ListPeriodLocks: %v", err)
+	}
+	if len(resp.GetLocks()) != 2 {
+		t.Fatalf("locks len = %d, want 2", len(resp.GetLocks()))
+	}
+	if resp.GetLocks()[0].GetPeriod() != "2026-01" || resp.GetLocks()[1].GetPeriod() != "2026-03" {
+		t.Fatalf("unexpected locks order: %+v", resp.GetLocks())
+	}
+	if resp.GetLocks()[0].GetLockedAt() == nil ||
+		!resp.GetLocks()[0].GetLockedAt().AsTime().Equal(want[0].LockedAt) {
+		t.Fatalf("unexpected locked_at: %v", resp.GetLocks()[0].GetLockedAt())
+	}
+
+	svc = &fakeService{listPeriodLocksFn: func(context.Context) ([]ledger.PeriodLock, error) {
+		return nil, nil
+	}}
+	resp, err = New(svc).ListPeriodLocks(context.Background(), &ledgerv1.ListPeriodLocksRequest{})
+	if err != nil {
+		t.Fatalf("ListPeriodLocks empty: %v", err)
+	}
+	if resp.GetLocks() == nil || len(resp.GetLocks()) != 0 {
+		t.Fatalf("expected non-nil empty locks, got %#v", resp.GetLocks())
+	}
+
+	svc = &fakeService{listPeriodLocksFn: func(context.Context) ([]ledger.PeriodLock, error) {
+		return nil, ledger.InvalidArgument("bad")
+	}}
+	_, err = New(svc).ListPeriodLocks(context.Background(), &ledgerv1.ListPeriodLocksRequest{})
+	requireErrorInfo(t, err, codes.InvalidArgument, ledger.ReasonInvalidArgument)
 }
 
 func sampleJournal() ledger.Journal {

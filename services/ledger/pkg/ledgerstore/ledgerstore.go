@@ -45,16 +45,22 @@ const (
 	queryGetJournal                 = "SELECT " + journalColumns + " FROM ledger.journals WHERE id = $1"
 	queryGetJournalByIdempotencyKey = "SELECT " + journalColumns +
 		" FROM ledger.journals WHERE idempotency_key = $1"
+	queryGetJournalByReversalOfID = "SELECT " + journalColumns +
+		" FROM ledger.journals WHERE reversal_of_id = $1"
 	queryListJournals = "SELECT " + journalColumns + " FROM ledger.journals " +
 		"WHERE ($1::date IS NULL OR posting_date >= $1::date) " +
 		"AND ($2::date IS NULL OR posting_date <= $2::date) " +
 		"ORDER BY number DESC LIMIT $3 OFFSET $4"
 	queryJournalLines = "SELECT id, line_no, account_id, side, amount_minor, description " +
 		"FROM ledger.journal_lines WHERE journal_id = $1 ORDER BY line_no ASC"
-	queryIsPeriodLocked = "SELECT EXISTS (SELECT 1 FROM ledger.period_locks WHERE period = $1)"
+	queryIsPeriodLocked   = "SELECT EXISTS (SELECT 1 FROM ledger.period_locks WHERE period = $1)"
+	queryInsertPeriodLock = "INSERT INTO ledger.period_locks (period) VALUES ($1) ON CONFLICT (period) DO NOTHING RETURNING period, locked_at"
+	queryGetPeriodLock    = "SELECT period, locked_at FROM ledger.period_locks WHERE period = $1"
+	queryListPeriodLocks  = "SELECT period, locked_at FROM ledger.period_locks ORDER BY period ASC"
 
-	uniqueViolationCode        = "23505"
-	journalIdempotencyKeyIndex = "journals_idempotency_key_uidx"
+	uniqueViolationCode           = "23505"
+	journalIdempotencyKeyIndex    = "journals_idempotency_key_uidx"
+	journalReversalOfIDConstraint = "journals_reversal_of_id_key"
 )
 
 // querier قرارداد مشترک pool و tx برای خواندن سند است.
@@ -246,16 +252,9 @@ func (s *PGStore) PostJournal(ctx context.Context, journal ledger.Journal, audit
 		journal.ReversalOfID,
 	))
 	if err != nil {
-		if journal.IdempotencyKey != "" && isIdempotencyKeyViolation(err) {
-			_ = tx.Rollback(ctx)
-			existing, found, lookupErr := s.GetJournalByIdempotencyKey(ctx, journal.IdempotencyKey)
-			if lookupErr != nil {
-				return ledger.Journal{}, false, lookupErr
-			}
-			if found {
-				return existing, true, nil
-			}
-			return ledger.Journal{}, false, ledger.Conflict(ledger.ReasonIdempotencyKeyConflict, "idempotency key already used")
+		resolved, replay, handled, conflictErr := s.resolveJournalUniqueViolation(ctx, tx, journal, err)
+		if handled {
+			return resolved, replay, conflictErr
 		}
 		return ledger.Journal{}, false, fmt.Errorf("ledgerstore: insert journal: %w", err)
 	}
@@ -303,6 +302,82 @@ func (s *PGStore) PostJournal(ctx context.Context, journal ledger.Journal, audit
 	}
 	created.Lines = lines
 	return created, false, nil
+}
+
+// GetJournalByReversalOfID سند برگشتی ثبت‌شده برای سند هدف را برمی‌گرداند.
+func (s *PGStore) GetJournalByReversalOfID(ctx context.Context, journalID uuid.UUID) (ledger.Journal, bool, error) {
+	journal, err := scanJournal(s.pool.QueryRow(ctx, queryGetJournalByReversalOfID, journalID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ledger.Journal{}, false, nil
+	}
+	if err != nil {
+		return ledger.Journal{}, false, fmt.Errorf("ledgerstore: get journal by reversal_of_id: %w", err)
+	}
+	lines, err := listJournalLines(ctx, s.pool, journal.ID)
+	if err != nil {
+		return ledger.Journal{}, false, err
+	}
+	journal.Lines = lines
+	return journal, true, nil
+}
+
+// LockPeriod دوره مالی را به‌صورت idempotent قفل می‌کند. فقط در صورت ایجاد
+// قفل جدید، audit در همان تراکنش ثبت می‌شود.
+func (s *PGStore) LockPeriod(ctx context.Context, period string, audit ledger.AuditLog) (ledger.PeriodLock, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ledger.PeriodLock{}, fmt.Errorf("ledgerstore: begin lock period: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	lock, err := scanPeriodLock(tx.QueryRow(ctx, queryInsertPeriodLock, period))
+	if errors.Is(err, pgx.ErrNoRows) {
+		existing, getErr := scanPeriodLock(tx.QueryRow(ctx, queryGetPeriodLock, period))
+		if getErr != nil {
+			return ledger.PeriodLock{}, fmt.Errorf("ledgerstore: get existing period lock: %w", getErr)
+		}
+		return existing, nil
+	}
+	if err != nil {
+		return ledger.PeriodLock{}, fmt.Errorf("ledgerstore: insert period lock: %w", err)
+	}
+
+	if audit.EntityID == "" {
+		audit.EntityID = lock.Period
+	}
+	if audit.Metadata == nil {
+		audit.Metadata = map[string]any{}
+	}
+	audit.Metadata["period"] = lock.Period
+	if err := insertAudit(ctx, tx, audit); err != nil {
+		return ledger.PeriodLock{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ledger.PeriodLock{}, fmt.Errorf("ledgerstore: commit lock period: %w", err)
+	}
+	return lock, nil
+}
+
+// ListPeriodLocks همه قفل‌های دوره را مرتب بر اساس period صعودی برمی‌گرداند.
+func (s *PGStore) ListPeriodLocks(ctx context.Context) ([]ledger.PeriodLock, error) {
+	rows, err := s.pool.Query(ctx, queryListPeriodLocks)
+	if err != nil {
+		return nil, fmt.Errorf("ledgerstore: list period locks: %w", err)
+	}
+	defer rows.Close()
+
+	locks := make([]ledger.PeriodLock, 0)
+	for rows.Next() {
+		lock, err := scanPeriodLock(rows)
+		if err != nil {
+			return nil, fmt.Errorf("ledgerstore: list period locks: %w", err)
+		}
+		locks = append(locks, lock)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("ledgerstore: list period locks: %w", err)
+	}
+	return locks, nil
 }
 
 // GetJournal سند با شناسه داده‌شده را همراه با سطرهایش برمی‌گرداند یا خطای
@@ -445,12 +520,73 @@ func scanJournalLine(row interface{ Scan(dest ...any) error }) (ledger.JournalLi
 	return line, nil
 }
 
-func isIdempotencyKeyViolation(err error) bool {
+func (s *PGStore) resolveJournalUniqueViolation(
+	ctx context.Context,
+	tx pgx.Tx,
+	journal ledger.Journal,
+	err error,
+) (ledger.Journal, bool, bool, error) {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != uniqueViolationCode {
-		return false
+		return ledger.Journal{}, false, false, nil
 	}
-	return pgErr.ConstraintName == journalIdempotencyKeyIndex
+
+	switch pgErr.ConstraintName {
+	case journalIdempotencyKeyIndex:
+		if journal.IdempotencyKey == "" {
+			return ledger.Journal{}, false, false, nil
+		}
+		_ = tx.Rollback(ctx)
+		existing, found, lookupErr := s.GetJournalByIdempotencyKey(ctx, journal.IdempotencyKey)
+		if lookupErr != nil {
+			return ledger.Journal{}, false, true, lookupErr
+		}
+		if !found {
+			return ledger.Journal{}, false, true, ledger.Conflict(ledger.ReasonIdempotencyKeyConflict, "idempotency key already used")
+		}
+		if journal.ReversalOfID != nil &&
+			(existing.ReversalOfID == nil || *existing.ReversalOfID != *journal.ReversalOfID) {
+			return ledger.Journal{}, false, true, ledger.Conflict(ledger.ReasonIdempotencyKeyConflict, "idempotency key already used")
+		}
+		return existing, true, true, nil
+
+	case journalReversalOfIDConstraint:
+		if journal.ReversalOfID == nil {
+			return ledger.Journal{}, false, false, nil
+		}
+		_ = tx.Rollback(ctx)
+		if journal.IdempotencyKey != "" {
+			existing, found, lookupErr := s.GetJournalByIdempotencyKey(ctx, journal.IdempotencyKey)
+			if lookupErr != nil {
+				return ledger.Journal{}, false, true, lookupErr
+			}
+			if found {
+				if existing.ReversalOfID != nil && *existing.ReversalOfID == *journal.ReversalOfID {
+					return existing, true, true, nil
+				}
+				return ledger.Journal{}, false, true, ledger.Conflict(ledger.ReasonIdempotencyKeyConflict, "idempotency key already used")
+			}
+		}
+		_, reversed, lookupErr := s.GetJournalByReversalOfID(ctx, *journal.ReversalOfID)
+		if lookupErr != nil {
+			return ledger.Journal{}, false, true, lookupErr
+		}
+		if reversed {
+			return ledger.Journal{}, false, true, ledger.FailedPrecondition(ledger.ReasonJournalAlreadyReversed, "journal already reversed")
+		}
+		return ledger.Journal{}, false, false, nil
+
+	default:
+		return ledger.Journal{}, false, false, nil
+	}
+}
+
+func scanPeriodLock(row interface{ Scan(dest ...any) error }) (ledger.PeriodLock, error) {
+	var lock ledger.PeriodLock
+	if err := row.Scan(&lock.Period, &lock.LockedAt); err != nil {
+		return ledger.PeriodLock{}, err
+	}
+	return lock, nil
 }
 
 func scanAccount(row interface{ Scan(dest ...any) error }) (ledger.Account, error) {

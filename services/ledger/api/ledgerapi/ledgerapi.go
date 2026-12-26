@@ -106,6 +106,45 @@ func (s *Server) PostJournal(ctx context.Context, req *ledgerv1.PostJournalReque
 	}, nil
 }
 
+// ReverseJournal برای سند داده‌شده سند برگشتی ثبت می‌کند.
+func (s *Server) ReverseJournal(ctx context.Context, req *ledgerv1.ReverseJournalRequest) (*ledgerv1.ReverseJournalResponse, error) {
+	journal, replay, err := s.service.ReverseJournal(ctx, ledger.ReverseJournalInput{
+		JournalID:      req.GetJournalId(),
+		PostingDate:    req.GetPostingDate(),
+		Description:    req.GetDescription(),
+		IdempotencyKey: req.GetIdempotencyKey(),
+	}, actor.FromContext(ctx))
+	if err != nil {
+		return nil, toStatus(err)
+	}
+	return &ledgerv1.ReverseJournalResponse{
+		Journal:          journalToProto(journal),
+		IdempotentReplay: replay,
+	}, nil
+}
+
+// LockPeriod دوره مالی را قفل می‌کند.
+func (s *Server) LockPeriod(ctx context.Context, req *ledgerv1.LockPeriodRequest) (*ledgerv1.LockPeriodResponse, error) {
+	lock, err := s.service.LockPeriod(ctx, req.GetPeriod(), actor.FromContext(ctx))
+	if err != nil {
+		return nil, toStatus(err)
+	}
+	return &ledgerv1.LockPeriodResponse{Lock: periodLockToProto(lock)}, nil
+}
+
+// ListPeriodLocks فهرست دوره‌های قفل‌شده را برمی‌گرداند.
+func (s *Server) ListPeriodLocks(ctx context.Context, _ *ledgerv1.ListPeriodLocksRequest) (*ledgerv1.ListPeriodLocksResponse, error) {
+	locks, err := s.service.ListPeriodLocks(ctx)
+	if err != nil {
+		return nil, toStatus(err)
+	}
+	out := make([]*ledgerv1.PeriodLock, 0, len(locks))
+	for _, lock := range locks {
+		out = append(out, periodLockToProto(lock))
+	}
+	return &ledgerv1.ListPeriodLocksResponse{Locks: out}, nil
+}
+
 // GetJournal سند را با شناسه برمی‌گرداند.
 func (s *Server) GetJournal(ctx context.Context, req *ledgerv1.GetJournalRequest) (*ledgerv1.GetJournalResponse, error) {
 	journal, err := s.service.GetJournal(ctx, req.GetId())
@@ -161,6 +200,13 @@ func journalToProto(journal ledger.Journal) *ledgerv1.Journal {
 	}
 	out.Lines = lines
 	return out
+}
+
+func periodLockToProto(lock ledger.PeriodLock) *ledgerv1.PeriodLock {
+	return &ledgerv1.PeriodLock{
+		Period:   lock.Period,
+		LockedAt: timestampOrNil(lock.LockedAt),
+	}
 }
 
 func entrySideFromProto(value ledgerv1.EntrySide) ledger.EntrySide {
