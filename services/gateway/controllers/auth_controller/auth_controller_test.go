@@ -280,3 +280,36 @@ func TestLoginErrorMapping(t *testing.T) {
 		})
 	}
 }
+
+func TestMeWithoutAuthenticatedUser(t *testing.T) {
+	h := New(&fakeService{})
+	handler := requestid.Middleware(http.HandlerFunc(h.Me))
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
+	req.Header.Set(requestid.Header, "req-me-noauth")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401: %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json", ct)
+	}
+	var env errorEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if env.Success {
+		t.Fatal("expected success=false")
+	}
+	if env.Code != http.StatusUnauthorized {
+		t.Fatalf("code = %d, want 401", env.Code)
+	}
+	if env.Message != xerror.Message(xerror.CodeUnauthorized) {
+		t.Fatalf("message = %q, want %q", env.Message, xerror.Message(xerror.CodeUnauthorized))
+	}
+	if env.RequestID != "req-me-noauth" {
+		t.Fatalf("request_id = %q, want req-me-noauth", env.RequestID)
+	}
+}

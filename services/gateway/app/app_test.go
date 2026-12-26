@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/auth"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/authstore"
@@ -23,7 +26,35 @@ type stubStore struct {
 	authstore.Store
 }
 
+type fakeAuthStore struct {
+	authstore.Store
+	users    map[uuid.UUID]authstore.User
+	sessions map[uuid.UUID]authstore.Session
+}
+
+func (s *fakeAuthStore) GetUserByID(_ context.Context, id uuid.UUID) (authstore.User, error) {
+	user, ok := s.users[id]
+	if !ok {
+		return authstore.User{}, authstore.ErrNotFound
+	}
+	return user, nil
+}
+
+func (s *fakeAuthStore) GetSessionByID(_ context.Context, id uuid.UUID) (authstore.Session, error) {
+	session, ok := s.sessions[id]
+	if !ok {
+		return authstore.Session{}, authstore.ErrNotFound
+	}
+	return session, nil
+}
+
 func newTestApp(t *testing.T, cfg Config, logger *slog.Logger) *App {
+	t.Helper()
+	a, _ := newTestAppWithDeps(t, cfg, stubStore{}, logger)
+	return a
+}
+
+func newTestAppWithDeps(t *testing.T, cfg Config, store authstore.Store, logger *slog.Logger) (*App, *auth.Signer) {
 	t.Helper()
 	key, err := authtoken.GenerateKey()
 	if err != nil {
@@ -33,11 +64,11 @@ func newTestApp(t *testing.T, cfg Config, logger *slog.Logger) *App {
 	if err != nil {
 		t.Fatalf("new signer: %v", err)
 	}
-	a, err := New(cfg, stubStore{}, signer, logger)
+	a, err := New(cfg, store, signer, logger)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
-	return a
+	return a, signer
 }
 
 func TestLoadConfig(t *testing.T) {
@@ -364,5 +395,118 @@ func TestRequestLogIncludesRequestID(t *testing.T) {
 	}
 	if !strings.Contains(logs, `"path":"/healthz"`) {
 		t.Fatalf("expected logs to include request path, got %s", logs)
+	}
+}
+
+func TestMeRouteRequiresAuth(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a := newTestApp(t, Config{}, logger)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
+	req.Header.Set(requestid.Header, "req-me-noauth")
+	rec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status 401, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("expected Content-Type application/json, got %q", ct)
+	}
+	if got := rec.Header().Get(requestid.Header); got != "req-me-noauth" {
+		t.Fatalf("expected response header %q, got %q", "req-me-noauth", got)
+	}
+
+	var body testEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Success {
+		t.Fatal("expected success=false")
+	}
+	if body.Code != http.StatusUnauthorized {
+		t.Fatalf("expected body code 401, got %d", body.Code)
+	}
+	if body.Message != xerror.Message(xerror.CodeUnauthorized) {
+		t.Fatalf("expected message %q, got %q", xerror.Message(xerror.CodeUnauthorized), body.Message)
+	}
+	if body.RequestID != "req-me-noauth" {
+		t.Fatalf("expected request_id req-me-noauth, got %q", body.RequestID)
+	}
+}
+
+func TestMeRouteReturnsCurrentUser(t *testing.T) {
+	now := time.Now().UTC()
+	user := authstore.User{
+		ID:           uuid.New(),
+		Username:     "admin",
+		PasswordHash: "argon2id-hash-must-not-leak",
+		DisplayName:  "Administrator",
+		Role:         authstore.RoleAdmin,
+		IsActive:     true,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	session := authstore.Session{
+		ID:               uuid.New(),
+		UserID:           user.ID,
+		RefreshTokenHash: "refresh-hash",
+		ExpiresAt:        now.Add(time.Hour),
+		CreatedAt:        now,
+	}
+	store := &fakeAuthStore{
+		users:    map[uuid.UUID]authstore.User{user.ID: user},
+		sessions: map[uuid.UUID]authstore.Session{session.ID: session},
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a, signer := newTestAppWithDeps(t, Config{}, store, logger)
+
+	token, err := signer.IssueAccessToken(user, session.ID)
+	if err != nil {
+		t.Fatalf("issue access token: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set(requestid.Header, "req-me-1")
+	rec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("expected Content-Type application/json, got %q", ct)
+	}
+
+	var body struct {
+		ID          string `json:"id"`
+		Username    string `json:"username"`
+		DisplayName string `json:"display_name"`
+		Role        string `json:"role"`
+		IsActive    bool   `json:"is_active"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.ID != user.ID.String() || body.Username != user.Username ||
+		body.DisplayName != user.DisplayName || body.Role != user.Role || !body.IsActive {
+		t.Fatalf("unexpected /v1/me response: %+v", body)
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("decode raw response: %v", err)
+	}
+	if len(raw) != 5 {
+		t.Fatalf("/v1/me response has %d fields, want 5: %v", len(raw), raw)
+	}
+	for _, key := range []string{"id", "username", "display_name", "role", "is_active"} {
+		if _, ok := raw[key]; !ok {
+			t.Fatalf("/v1/me response missing field %q: %s", key, rec.Body.String())
+		}
+	}
+	if strings.Contains(rec.Body.String(), "password_hash") || strings.Contains(rec.Body.String(), "argon2id-hash-must-not-leak") {
+		t.Fatalf("/v1/me response leaked password hash: %s", rec.Body.String())
 	}
 }
