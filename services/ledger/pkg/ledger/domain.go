@@ -35,6 +35,28 @@ func (t AccountType) Valid() bool {
 	}
 }
 
+// EntrySide سمت یک سطر سند (بدهکار یا بستانکار) است.
+type EntrySide string
+
+const (
+	// EntrySideUnspecified سمت نامشخص است.
+	EntrySideUnspecified EntrySide = ""
+	// EntrySideDebit سمت بدهکار است.
+	EntrySideDebit EntrySide = "debit"
+	// EntrySideCredit سمت بستانکار است.
+	EntrySideCredit EntrySide = "credit"
+)
+
+// Valid بررسی می‌کند که سمت سطر یکی از مقادیر مجاز باشد.
+func (s EntrySide) Valid() bool {
+	switch s {
+	case EntrySideDebit, EntrySideCredit:
+		return true
+	default:
+		return false
+	}
+}
+
 // Account حساب دفتر کل را نمایش می‌دهد.
 type Account struct {
 	ID        uuid.UUID
@@ -44,6 +66,31 @@ type Account struct {
 	IsActive  bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+// JournalLine یک سطر سند حسابداری را نمایش می‌دهد.
+type JournalLine struct {
+	ID          uuid.UUID
+	AccountID   uuid.UUID
+	Side        EntrySide
+	AmountMinor int64
+	Description string
+	LineNo      int
+}
+
+// Journal سند حسابداری دوطرفه را همراه با سطرهایش نمایش می‌دهد.
+type Journal struct {
+	ID               uuid.UUID
+	Number           int64
+	PostingDate      time.Time
+	Description      string
+	Currency         string
+	TotalDebitMinor  int64
+	TotalCreditMinor int64
+	IdempotencyKey   string
+	ReversalOfID     *uuid.UUID
+	CreatedAt        time.Time
+	Lines            []JournalLine
 }
 
 // AuditLog یک رکورد audit برای mutationهای ledger است.
@@ -69,12 +116,43 @@ type ListAccountsInput struct {
 	IncludeInactive bool
 }
 
+// PostJournalLineInput ورودی یک سطر برای ثبت سند است.
+type PostJournalLineInput struct {
+	AccountID   string
+	Side        EntrySide
+	AmountMinor int64
+	Description string
+}
+
+// PostJournalInput ورودی ثبت سند حسابداری دوطرفه است.
+type PostJournalInput struct {
+	PostingDate    string
+	Description    string
+	Currency       string
+	Lines          []PostJournalLineInput
+	IdempotencyKey string
+}
+
+// ListJournalsInput ورودی صفحه‌بندی و فیلتر فهرست اسناد است.
+type ListJournalsInput struct {
+	Limit    int
+	Offset   int
+	FromDate string
+	ToDate   string
+}
+
 // Store قرارداد ذخیره‌سازی ledger است.
 type Store interface {
 	CreateAccount(ctx context.Context, account Account, audit AuditLog) (Account, error)
 	GetAccount(ctx context.Context, id uuid.UUID) (Account, error)
 	ListAccounts(ctx context.Context, input ListAccountsInput) ([]Account, error)
 	DeactivateAccount(ctx context.Context, id uuid.UUID, audit AuditLog) (Account, error)
+
+	IsPeriodLocked(ctx context.Context, period string) (bool, error)
+	GetJournalByIdempotencyKey(ctx context.Context, key string) (Journal, bool, error)
+	PostJournal(ctx context.Context, journal Journal, audit AuditLog) (Journal, bool, error)
+	GetJournal(ctx context.Context, id uuid.UUID) (Journal, error)
+	ListJournals(ctx context.Context, input ListJournalsInput) ([]Journal, error)
 }
 
 // Service قرارداد منطق دامنه ledger است.
@@ -83,4 +161,8 @@ type Service interface {
 	GetAccount(ctx context.Context, id string) (Account, error)
 	ListAccounts(ctx context.Context, input ListAccountsInput) ([]Account, error)
 	DeactivateAccount(ctx context.Context, id, actorID string) (Account, error)
+
+	PostJournal(ctx context.Context, input PostJournalInput, actorID string) (Journal, bool, error)
+	GetJournal(ctx context.Context, id string) (Journal, error)
+	ListJournals(ctx context.Context, input ListJournalsInput) ([]Journal, error)
 }

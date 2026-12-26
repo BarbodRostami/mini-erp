@@ -21,6 +21,9 @@ type fakeService struct {
 	getAccountFn    func(context.Context, string) (ledger.Account, error)
 	listAccountsFn  func(context.Context, ledger.ListAccountsInput) ([]ledger.Account, error)
 	deactivateFn    func(context.Context, string, string) (ledger.Account, error)
+	postJournalFn   func(context.Context, ledger.PostJournalInput, string) (ledger.Journal, bool, error)
+	getJournalFn    func(context.Context, string) (ledger.Journal, error)
+	listJournalsFn  func(context.Context, ledger.ListJournalsInput) ([]ledger.Journal, error)
 }
 
 func (f *fakeService) CreateAccount(ctx context.Context, input ledger.CreateAccountInput, actorID string) (ledger.Account, error) {
@@ -49,6 +52,27 @@ func (f *fakeService) DeactivateAccount(ctx context.Context, id, actorID string)
 		return ledger.Account{}, errors.New("unexpected DeactivateAccount call")
 	}
 	return f.deactivateFn(ctx, id, actorID)
+}
+
+func (f *fakeService) PostJournal(ctx context.Context, input ledger.PostJournalInput, actorID string) (ledger.Journal, bool, error) {
+	if f.postJournalFn == nil {
+		return ledger.Journal{}, false, errors.New("unexpected PostJournal call")
+	}
+	return f.postJournalFn(ctx, input, actorID)
+}
+
+func (f *fakeService) GetJournal(ctx context.Context, id string) (ledger.Journal, error) {
+	if f.getJournalFn == nil {
+		return ledger.Journal{}, errors.New("unexpected GetJournal call")
+	}
+	return f.getJournalFn(ctx, id)
+}
+
+func (f *fakeService) ListJournals(ctx context.Context, input ledger.ListJournalsInput) ([]ledger.Journal, error) {
+	if f.listJournalsFn == nil {
+		return nil, errors.New("unexpected ListJournals call")
+	}
+	return f.listJournalsFn(ctx, input)
 }
 
 func contextWithActor(actorID string) context.Context {
@@ -295,8 +319,282 @@ func TestErrorMapping(t *testing.T) {
 }
 
 func TestUnimplementedMethods(t *testing.T) {
-	_, err := New(&fakeService{}).PostJournal(context.Background(), &ledgerv1.PostJournalRequest{})
+	_, err := New(&fakeService{}).ReverseJournal(context.Background(), &ledgerv1.ReverseJournalRequest{})
 	if status.Code(err) != codes.Unimplemented {
-		t.Fatalf("PostJournal code = %s, want Unimplemented", status.Code(err))
+		t.Fatalf("ReverseJournal code = %s, want Unimplemented", status.Code(err))
 	}
+}
+
+func sampleJournal() ledger.Journal {
+	ts := time.Date(2026, 3, 15, 10, 20, 30, 0, time.UTC)
+	reversalID := uuid.MustParse("33333333-3333-3333-3333-333333333333")
+	return ledger.Journal{
+		ID:               uuid.MustParse("22222222-2222-2222-2222-222222222222"),
+		Number:           7,
+		PostingDate:      time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC),
+		Description:      "Opening entry",
+		Currency:         "IRR",
+		TotalDebitMinor:  1200,
+		TotalCreditMinor: 1200,
+		IdempotencyKey:   "key-1",
+		ReversalOfID:     &reversalID,
+		CreatedAt:        ts,
+		Lines: []ledger.JournalLine{
+			{
+				ID:          uuid.MustParse("44444444-4444-4444-4444-444444444444"),
+				AccountID:   uuid.MustParse("55555555-5555-5555-5555-555555555555"),
+				Side:        ledger.EntrySideDebit,
+				AmountMinor: 1200,
+				Description: "Cash",
+				LineNo:      1,
+			},
+			{
+				ID:          uuid.MustParse("66666666-6666-6666-6666-666666666666"),
+				AccountID:   uuid.MustParse("77777777-7777-7777-7777-777777777777"),
+				Side:        ledger.EntrySideCredit,
+				AmountMinor: 1200,
+				Description: "Revenue",
+				LineNo:      2,
+			},
+		},
+	}
+}
+
+func TestPostJournalSuccess(t *testing.T) {
+	var gotInput ledger.PostJournalInput
+	var gotActor string
+	want := sampleJournal()
+	svc := &fakeService{postJournalFn: func(_ context.Context, input ledger.PostJournalInput, actorID string) (ledger.Journal, bool, error) {
+		gotInput = input
+		gotActor = actorID
+		return want, false, nil
+	}}
+	server := New(svc)
+
+	resp, err := server.PostJournal(contextWithActor("  alice  "), &ledgerv1.PostJournalRequest{
+		PostingDate:    "2026-03-15",
+		Description:    "Opening entry",
+		Currency:       "IRR",
+		IdempotencyKey: "key-1",
+		Lines: []*ledgerv1.PostJournalLineInput{
+			{
+				AccountId:   "55555555-5555-5555-5555-555555555555",
+				Side:        ledgerv1.EntrySide_ENTRY_SIDE_DEBIT,
+				AmountMinor: 1200,
+				Description: "Cash",
+			},
+			{
+				AccountId:   "77777777-7777-7777-7777-777777777777",
+				Side:        ledgerv1.EntrySide_ENTRY_SIDE_CREDIT,
+				AmountMinor: 1200,
+				Description: "Revenue",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("PostJournal: %v", err)
+	}
+	if gotActor != "alice" {
+		t.Fatalf("actor = %q, want alice", gotActor)
+	}
+	if gotInput.PostingDate != "2026-03-15" || gotInput.Description != "Opening entry" ||
+		gotInput.Currency != "IRR" || gotInput.IdempotencyKey != "key-1" {
+		t.Fatalf("unexpected forwarded input: %+v", gotInput)
+	}
+	if len(gotInput.Lines) != 2 {
+		t.Fatalf("forwarded lines len = %d, want 2", len(gotInput.Lines))
+	}
+	if gotInput.Lines[0].Side != ledger.EntrySideDebit || gotInput.Lines[1].Side != ledger.EntrySideCredit {
+		t.Fatalf("unexpected forwarded sides: %+v", gotInput.Lines)
+	}
+	if gotInput.Lines[0].AccountID != "55555555-5555-5555-5555-555555555555" ||
+		gotInput.Lines[0].AmountMinor != 1200 || gotInput.Lines[0].Description != "Cash" {
+		t.Fatalf("unexpected forwarded first line: %+v", gotInput.Lines[0])
+	}
+	if resp.GetIdempotentReplay() {
+		t.Fatal("expected idempotent_replay=false")
+	}
+	journal := resp.GetJournal()
+	if journal.GetId() != want.ID.String() || journal.GetNumber() != want.Number ||
+		journal.GetPostingDate() != "2026-03-15" || journal.GetDescription() != want.Description ||
+		journal.GetCurrency() != want.Currency {
+		t.Fatalf("unexpected response journal: %+v", journal)
+	}
+	if journal.GetTotalDebitMinor() != want.TotalDebitMinor || journal.GetTotalCreditMinor() != want.TotalCreditMinor {
+		t.Fatalf("unexpected response totals: %+v", journal)
+	}
+	if journal.GetIdempotencyKey() != want.IdempotencyKey ||
+		journal.GetReversalOfId() != want.ReversalOfID.String() {
+		t.Fatalf("unexpected response idempotency/reversal: %+v", journal)
+	}
+	if journal.GetCreatedAt() == nil || !journal.GetCreatedAt().AsTime().Equal(want.CreatedAt) {
+		t.Fatalf("created_at = %v, want %v", journal.GetCreatedAt(), want.CreatedAt)
+	}
+	if len(journal.GetLines()) != 2 {
+		t.Fatalf("response lines len = %d, want 2", len(journal.GetLines()))
+	}
+	line := journal.GetLines()[0]
+	if line.GetId() != want.Lines[0].ID.String() || line.GetAccountId() != want.Lines[0].AccountID.String() ||
+		line.GetSide() != ledgerv1.EntrySide_ENTRY_SIDE_DEBIT || line.GetAmountMinor() != 1200 ||
+		line.GetDescription() != "Cash" || line.GetLineNo() != 1 {
+		t.Fatalf("unexpected response first line: %+v", line)
+	}
+	if journal.GetLines()[1].GetSide() != ledgerv1.EntrySide_ENTRY_SIDE_CREDIT || journal.GetLines()[1].GetLineNo() != 2 {
+		t.Fatalf("unexpected response second line: %+v", journal.GetLines()[1])
+	}
+}
+
+func TestPostJournalReplayFlag(t *testing.T) {
+	svc := &fakeService{postJournalFn: func(context.Context, ledger.PostJournalInput, string) (ledger.Journal, bool, error) {
+		return sampleJournal(), true, nil
+	}}
+	resp, err := New(svc).PostJournal(context.Background(), &ledgerv1.PostJournalRequest{})
+	if err != nil {
+		t.Fatalf("PostJournal: %v", err)
+	}
+	if !resp.GetIdempotentReplay() {
+		t.Fatal("expected idempotent_replay=true")
+	}
+}
+
+func TestPostJournalErrorMapping(t *testing.T) {
+	tests := []struct {
+		err        error
+		wantCode   codes.Code
+		wantReason ledger.Reason
+	}{
+		{
+			err:        ledger.FailedPrecondition(ledger.ReasonPeriodLocked, "accounting period is locked"),
+			wantCode:   codes.FailedPrecondition,
+			wantReason: ledger.ReasonPeriodLocked,
+		},
+		{
+			err:        ledger.FailedPrecondition(ledger.ReasonAccountInactive, "account is inactive"),
+			wantCode:   codes.FailedPrecondition,
+			wantReason: ledger.ReasonAccountInactive,
+		},
+		{
+			err:        ledger.InvalidArgumentWithReason(ledger.ReasonUnbalancedJournal, "journal is unbalanced"),
+			wantCode:   codes.InvalidArgument,
+			wantReason: ledger.ReasonUnbalancedJournal,
+		},
+		{
+			err:        ledger.InvalidArgumentWithReason(ledger.ReasonInvalidCurrency, "currency does not match base currency"),
+			wantCode:   codes.InvalidArgument,
+			wantReason: ledger.ReasonInvalidCurrency,
+		},
+	}
+	for _, tc := range tests {
+		svc := &fakeService{postJournalFn: func(context.Context, ledger.PostJournalInput, string) (ledger.Journal, bool, error) {
+			return ledger.Journal{}, false, tc.err
+		}}
+		_, err := New(svc).PostJournal(context.Background(), &ledgerv1.PostJournalRequest{})
+		requireErrorInfo(t, err, tc.wantCode, tc.wantReason)
+	}
+}
+
+func TestEntrySideMapping(t *testing.T) {
+	tests := []struct {
+		proto ledgerv1.EntrySide
+		want  ledger.EntrySide
+	}{
+		{ledgerv1.EntrySide_ENTRY_SIDE_UNSPECIFIED, ledger.EntrySideUnspecified},
+		{ledgerv1.EntrySide_ENTRY_SIDE_DEBIT, ledger.EntrySideDebit},
+		{ledgerv1.EntrySide_ENTRY_SIDE_CREDIT, ledger.EntrySideCredit},
+	}
+	for _, tc := range tests {
+		var got ledger.EntrySide
+		svc := &fakeService{postJournalFn: func(_ context.Context, input ledger.PostJournalInput, _ string) (ledger.Journal, bool, error) {
+			if len(input.Lines) > 0 {
+				got = input.Lines[0].Side
+			}
+			return sampleJournal(), false, nil
+		}}
+		_, err := New(svc).PostJournal(context.Background(), &ledgerv1.PostJournalRequest{
+			Lines: []*ledgerv1.PostJournalLineInput{{Side: tc.proto}},
+		})
+		if err != nil {
+			t.Fatalf("PostJournal(%v): %v", tc.proto, err)
+		}
+		if got != tc.want {
+			t.Fatalf("EntrySide(%v) = %q, want %q", tc.proto, got, tc.want)
+		}
+		if entrySideToProto(tc.want) != tc.proto {
+			t.Fatalf("entrySideToProto(%q) = %v, want %v", tc.want, entrySideToProto(tc.want), tc.proto)
+		}
+	}
+}
+
+func TestGetJournal(t *testing.T) {
+	want := sampleJournal()
+	var gotID string
+	svc := &fakeService{getJournalFn: func(_ context.Context, id string) (ledger.Journal, error) {
+		gotID = id
+		return want, nil
+	}}
+	resp, err := New(svc).GetJournal(context.Background(), &ledgerv1.GetJournalRequest{Id: want.ID.String()})
+	if err != nil {
+		t.Fatalf("GetJournal: %v", err)
+	}
+	if gotID != want.ID.String() || resp.GetJournal().GetNumber() != want.Number ||
+		len(resp.GetJournal().GetLines()) != 2 {
+		t.Fatalf("unexpected GetJournal result: id=%q resp=%+v", gotID, resp.GetJournal())
+	}
+
+	svc = &fakeService{getJournalFn: func(context.Context, string) (ledger.Journal, error) {
+		return ledger.Journal{}, ledger.NotFound(ledger.ReasonNotFound, "journal not found")
+	}}
+	_, err = New(svc).GetJournal(context.Background(), &ledgerv1.GetJournalRequest{Id: want.ID.String()})
+	requireErrorInfo(t, err, codes.NotFound, ledger.ReasonNotFound)
+
+	svc = &fakeService{getJournalFn: func(context.Context, string) (ledger.Journal, error) {
+		return ledger.Journal{}, ledger.InvalidArgument("journal id is invalid")
+	}}
+	_, err = New(svc).GetJournal(context.Background(), &ledgerv1.GetJournalRequest{Id: "bad"})
+	requireErrorInfo(t, err, codes.InvalidArgument, ledger.ReasonInvalidArgument)
+}
+
+func TestListJournals(t *testing.T) {
+	var gotInput ledger.ListJournalsInput
+	want := sampleJournal()
+	svc := &fakeService{listJournalsFn: func(_ context.Context, input ledger.ListJournalsInput) ([]ledger.Journal, error) {
+		gotInput = input
+		return []ledger.Journal{want}, nil
+	}}
+	resp, err := New(svc).ListJournals(context.Background(), &ledgerv1.ListJournalsRequest{
+		Limit:    25,
+		Offset:   7,
+		FromDate: "2026-03-01",
+		ToDate:   "2026-03-31",
+	})
+	if err != nil {
+		t.Fatalf("ListJournals: %v", err)
+	}
+	if gotInput.Limit != 25 || gotInput.Offset != 7 ||
+		gotInput.FromDate != "2026-03-01" || gotInput.ToDate != "2026-03-31" {
+		t.Fatalf("unexpected forwarded input: %+v", gotInput)
+	}
+	if len(resp.GetJournals()) != 1 {
+		t.Fatalf("journals len = %d, want 1", len(resp.GetJournals()))
+	}
+	if resp.GetJournals()[0].GetNumber() != want.Number || len(resp.GetJournals()[0].GetLines()) != 2 {
+		t.Fatalf("unexpected journal response: %+v", resp.GetJournals()[0])
+	}
+
+	svc = &fakeService{listJournalsFn: func(context.Context, ledger.ListJournalsInput) ([]ledger.Journal, error) {
+		return nil, nil
+	}}
+	resp, err = New(svc).ListJournals(context.Background(), &ledgerv1.ListJournalsRequest{})
+	if err != nil {
+		t.Fatalf("ListJournals empty: %v", err)
+	}
+	if resp.GetJournals() == nil || len(resp.GetJournals()) != 0 {
+		t.Fatalf("expected non-nil empty journals, got %#v", resp.GetJournals())
+	}
+
+	svc = &fakeService{listJournalsFn: func(context.Context, ledger.ListJournalsInput) ([]ledger.Journal, error) {
+		return nil, ledger.InvalidArgument("from_date is invalid")
+	}}
+	_, err = New(svc).ListJournals(context.Background(), &ledgerv1.ListJournalsRequest{FromDate: "bad"})
+	requireErrorInfo(t, err, codes.InvalidArgument, ledger.ReasonInvalidArgument)
 }

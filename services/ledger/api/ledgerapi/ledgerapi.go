@@ -79,6 +79,112 @@ func (s *Server) DeactivateAccount(ctx context.Context, req *ledgerv1.Deactivate
 	return &ledgerv1.DeactivateAccountResponse{Account: accountToProto(account)}, nil
 }
 
+// PostJournal سند حسابداری دوطرفه را ثبت می‌کند.
+func (s *Server) PostJournal(ctx context.Context, req *ledgerv1.PostJournalRequest) (*ledgerv1.PostJournalResponse, error) {
+	lines := make([]ledger.PostJournalLineInput, 0, len(req.GetLines()))
+	for _, line := range req.GetLines() {
+		lines = append(lines, ledger.PostJournalLineInput{
+			AccountID:   line.GetAccountId(),
+			Side:        entrySideFromProto(line.GetSide()),
+			AmountMinor: line.GetAmountMinor(),
+			Description: line.GetDescription(),
+		})
+	}
+	journal, replay, err := s.service.PostJournal(ctx, ledger.PostJournalInput{
+		PostingDate:    req.GetPostingDate(),
+		Description:    req.GetDescription(),
+		Currency:       req.GetCurrency(),
+		Lines:          lines,
+		IdempotencyKey: req.GetIdempotencyKey(),
+	}, actor.FromContext(ctx))
+	if err != nil {
+		return nil, toStatus(err)
+	}
+	return &ledgerv1.PostJournalResponse{
+		Journal:          journalToProto(journal),
+		IdempotentReplay: replay,
+	}, nil
+}
+
+// GetJournal سند را با شناسه برمی‌گرداند.
+func (s *Server) GetJournal(ctx context.Context, req *ledgerv1.GetJournalRequest) (*ledgerv1.GetJournalResponse, error) {
+	journal, err := s.service.GetJournal(ctx, req.GetId())
+	if err != nil {
+		return nil, toStatus(err)
+	}
+	return &ledgerv1.GetJournalResponse{Journal: journalToProto(journal)}, nil
+}
+
+// ListJournals فهرست اسناد را با صفحه‌بندی و فیلتر تاریخ برمی‌گرداند.
+func (s *Server) ListJournals(ctx context.Context, req *ledgerv1.ListJournalsRequest) (*ledgerv1.ListJournalsResponse, error) {
+	journals, err := s.service.ListJournals(ctx, ledger.ListJournalsInput{
+		Limit:    int(req.GetLimit()),
+		Offset:   int(req.GetOffset()),
+		FromDate: req.GetFromDate(),
+		ToDate:   req.GetToDate(),
+	})
+	if err != nil {
+		return nil, toStatus(err)
+	}
+	out := make([]*ledgerv1.Journal, 0, len(journals))
+	for _, journal := range journals {
+		out = append(out, journalToProto(journal))
+	}
+	return &ledgerv1.ListJournalsResponse{Journals: out}, nil
+}
+
+func journalToProto(journal ledger.Journal) *ledgerv1.Journal {
+	out := &ledgerv1.Journal{
+		Id:               journal.ID.String(),
+		Number:           journal.Number,
+		PostingDate:      journal.PostingDate.Format("2006-01-02"),
+		Description:      journal.Description,
+		Currency:         journal.Currency,
+		TotalDebitMinor:  journal.TotalDebitMinor,
+		TotalCreditMinor: journal.TotalCreditMinor,
+		IdempotencyKey:   journal.IdempotencyKey,
+		CreatedAt:        timestampOrNil(journal.CreatedAt),
+	}
+	if journal.ReversalOfID != nil {
+		out.ReversalOfId = journal.ReversalOfID.String()
+	}
+	lines := make([]*ledgerv1.JournalLine, 0, len(journal.Lines))
+	for _, line := range journal.Lines {
+		lines = append(lines, &ledgerv1.JournalLine{
+			Id:          line.ID.String(),
+			AccountId:   line.AccountID.String(),
+			Side:        entrySideToProto(line.Side),
+			AmountMinor: line.AmountMinor,
+			Description: line.Description,
+			LineNo:      int32(line.LineNo),
+		})
+	}
+	out.Lines = lines
+	return out
+}
+
+func entrySideFromProto(value ledgerv1.EntrySide) ledger.EntrySide {
+	switch value {
+	case ledgerv1.EntrySide_ENTRY_SIDE_DEBIT:
+		return ledger.EntrySideDebit
+	case ledgerv1.EntrySide_ENTRY_SIDE_CREDIT:
+		return ledger.EntrySideCredit
+	default:
+		return ledger.EntrySideUnspecified
+	}
+}
+
+func entrySideToProto(value ledger.EntrySide) ledgerv1.EntrySide {
+	switch value {
+	case ledger.EntrySideDebit:
+		return ledgerv1.EntrySide_ENTRY_SIDE_DEBIT
+	case ledger.EntrySideCredit:
+		return ledgerv1.EntrySide_ENTRY_SIDE_CREDIT
+	default:
+		return ledgerv1.EntrySide_ENTRY_SIDE_UNSPECIFIED
+	}
+}
+
 func accountToProto(account ledger.Account) *ledgerv1.Account {
 	return &ledgerv1.Account{
 		Id:        account.ID.String(),
