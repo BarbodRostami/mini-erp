@@ -2,17 +2,235 @@ syntax = "proto3";
 
 package ledger.v1;
 
+import "google/protobuf/timestamp.proto";
+
 option go_package = "github.com/BarbodRostami/minierp/gen/go/ledger/v1;ledgerv1";
 
-// LedgerService exposes the minimal ledger API contract.
+// LedgerService exposes the chart of accounts, double-entry journal posting,
+// period locking, and reporting contracts for the ledger service.
 service LedgerService {
-  rpc SayHello(SayHelloRequest) returns (SayHelloResponse);
+  rpc CreateAccount(CreateAccountRequest) returns (CreateAccountResponse);
+  rpc GetAccount(GetAccountRequest) returns (GetAccountResponse);
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
+  rpc DeactivateAccount(DeactivateAccountRequest) returns (DeactivateAccountResponse);
+  rpc PostJournal(PostJournalRequest) returns (PostJournalResponse);
+  rpc ReverseJournal(ReverseJournalRequest) returns (ReverseJournalResponse);
+  rpc GetJournal(GetJournalRequest) returns (GetJournalResponse);
+  rpc ListJournals(ListJournalsRequest) returns (ListJournalsResponse);
+  rpc LockPeriod(LockPeriodRequest) returns (LockPeriodResponse);
+  rpc ListPeriodLocks(ListPeriodLocksRequest) returns (ListPeriodLocksResponse);
+  rpc GetTrialBalance(GetTrialBalanceRequest) returns (GetTrialBalanceResponse);
+  rpc GetAccountLedger(GetAccountLedgerRequest) returns (GetAccountLedgerResponse);
 }
 
-message SayHelloRequest {
-  string name = 1;
+// AccountType is the accounting classification of an account.
+enum AccountType {
+  ACCOUNT_TYPE_UNSPECIFIED = 0;
+  ACCOUNT_TYPE_ASSET = 1;
+  ACCOUNT_TYPE_LIABILITY = 2;
+  ACCOUNT_TYPE_EQUITY = 3;
+  ACCOUNT_TYPE_INCOME = 4;
+  ACCOUNT_TYPE_EXPENSE = 5;
 }
 
-message SayHelloResponse {
-  string message = 1;
+// EntrySide indicates whether a journal line is a debit or a credit.
+enum EntrySide {
+  ENTRY_SIDE_UNSPECIFIED = 0;
+  ENTRY_SIDE_DEBIT = 1;
+  ENTRY_SIDE_CREDIT = 2;
+}
+
+message Account {
+  string id = 1;
+  string code = 2;
+  string name = 3;
+  AccountType type = 4;
+  bool is_active = 5;
+  google.protobuf.Timestamp created_at = 6;
+  google.protobuf.Timestamp updated_at = 7;
+}
+
+message CreateAccountRequest {
+  string code = 1;
+  string name = 2;
+  AccountType type = 3;
+}
+
+message CreateAccountResponse {
+  Account account = 1;
+}
+
+message GetAccountRequest {
+  string id = 1;
+}
+
+message GetAccountResponse {
+  Account account = 1;
+}
+
+message ListAccountsRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+  bool include_inactive = 3;
+}
+
+message ListAccountsResponse {
+  repeated Account accounts = 1;
+}
+
+message DeactivateAccountRequest {
+  string id = 1;
+}
+
+message DeactivateAccountResponse {
+  Account account = 1;
+}
+
+message JournalLine {
+  string id = 1;
+  string account_id = 2;
+  EntrySide side = 3;
+  int64 amount_minor = 4;
+  string description = 5;
+  int32 line_no = 6;
+}
+
+message Journal {
+  string id = 1;
+  int64 number = 2;
+  // posting_date is a calendar date in YYYY-MM-DD format.
+  string posting_date = 3;
+  string description = 4;
+  string currency = 5;
+  int64 total_debit_minor = 6;
+  int64 total_credit_minor = 7;
+  string idempotency_key = 8;
+  string reversal_of_id = 9;
+  google.protobuf.Timestamp created_at = 10;
+  repeated JournalLine lines = 11;
+}
+
+message PostJournalLineInput {
+  string account_id = 1;
+  EntrySide side = 2;
+  int64 amount_minor = 3;
+  string description = 4;
+}
+
+message PostJournalRequest {
+  // posting_date is a calendar date in YYYY-MM-DD format.
+  string posting_date = 1;
+  string description = 2;
+  string currency = 3;
+  repeated PostJournalLineInput lines = 4;
+  string idempotency_key = 5;
+}
+
+message PostJournalResponse {
+  Journal journal = 1;
+  bool idempotent_replay = 2;
+}
+
+message ReverseJournalRequest {
+  string journal_id = 1;
+  // posting_date is a calendar date in YYYY-MM-DD format.
+  string posting_date = 2;
+  string description = 3;
+  string idempotency_key = 4;
+}
+
+message ReverseJournalResponse {
+  Journal journal = 1;
+  bool idempotent_replay = 2;
+}
+
+message GetJournalRequest {
+  string id = 1;
+}
+
+message GetJournalResponse {
+  Journal journal = 1;
+}
+
+message ListJournalsRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+  // from_date is a calendar date in YYYY-MM-DD format.
+  string from_date = 3;
+  // to_date is a calendar date in YYYY-MM-DD format.
+  string to_date = 4;
+}
+
+message ListJournalsResponse {
+  repeated Journal journals = 1;
+}
+
+message PeriodLock {
+  // period is a calendar month in YYYY-MM format.
+  string period = 1;
+  google.protobuf.Timestamp locked_at = 2;
+}
+
+message LockPeriodRequest {
+  // period is a calendar month in YYYY-MM format.
+  string period = 1;
+}
+
+message LockPeriodResponse {
+  PeriodLock lock = 1;
+}
+
+message ListPeriodLocksRequest {}
+
+message ListPeriodLocksResponse {
+  repeated PeriodLock locks = 1;
+}
+
+message TrialBalanceRow {
+  string account_id = 1;
+  string account_code = 2;
+  string account_name = 3;
+  AccountType account_type = 4;
+  int64 debit_minor = 5;
+  int64 credit_minor = 6;
+  int64 balance_minor = 7;
+}
+
+message GetTrialBalanceRequest {
+  // as_of_date is a calendar date in YYYY-MM-DD format.
+  string as_of_date = 1;
+}
+
+message GetTrialBalanceResponse {
+  repeated TrialBalanceRow rows = 1;
+  int64 total_debit_minor = 2;
+  int64 total_credit_minor = 3;
+  string currency = 4;
+}
+
+message AccountLedgerEntry {
+  string journal_id = 1;
+  int64 journal_number = 2;
+  // posting_date is a calendar date in YYYY-MM-DD format.
+  string posting_date = 3;
+  string journal_description = 4;
+  string line_description = 5;
+  EntrySide side = 6;
+  int64 amount_minor = 7;
+  int64 running_balance_minor = 8;
+}
+
+message GetAccountLedgerRequest {
+  string account_id = 1;
+  // from_date is a calendar date in YYYY-MM-DD format.
+  string from_date = 2;
+  // to_date is a calendar date in YYYY-MM-DD format.
+  string to_date = 3;
+}
+
+message GetAccountLedgerResponse {
+  repeated AccountLedgerEntry entries = 1;
+  int64 opening_balance_minor = 2;
+  int64 closing_balance_minor = 3;
+  string currency = 4;
 }
