@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/BarbodRostami/minierp/services/gateway/pkg/requestid"
+	"github.com/BarbodRostami/minierp/services/gateway/pkg/xerror"
 )
 
 const (
@@ -53,6 +56,16 @@ func New(cfg Config, logger *slog.Logger) *App {
 	}
 
 	r := chi.NewRouter()
+	r.Use(requestid.Middleware)
+	r.Use(requestLogger(logger))
+
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		xerror.Write(w, r, xerror.NotFound())
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		xerror.Write(w, r, xerror.MethodNotAllowed())
+	})
+
 	r.Get("/healthz", healthz)
 
 	return &App{
