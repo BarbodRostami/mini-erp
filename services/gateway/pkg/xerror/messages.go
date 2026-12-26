@@ -2,14 +2,15 @@ package xerror
 
 // codeMessages holds the Persian message for every catalog error code.
 var codeMessages = map[Code]string{
-	CodeBadRequest:       "درخواست نامعتبر است.",
-	CodeValidation:       "اطلاعات ورودی نامعتبر است.",
-	CodeUnauthorized:     "احراز هویت نامعتبر یا منقضی است.",
-	CodeForbidden:        "دسترسی به این عملیات مجاز نیست.",
-	CodeNotFound:         "مورد درخواستی یافت نشد.",
-	CodeMethodNotAllowed: "متد درخواست برای این مسیر مجاز نیست.",
-	CodeConflict:         "این مورد از قبل وجود دارد.",
-	CodeInternal:         "خطای داخلی سرور رخ داد.",
+	CodeBadRequest:             "درخواست نامعتبر است.",
+	CodeValidation:             "اطلاعات ورودی نامعتبر است.",
+	CodeInvalidCurrentPassword: "رمز عبور فعلی نادرست است.",
+	CodeUnauthorized:           "احراز هویت نامعتبر یا منقضی است.",
+	CodeForbidden:              "دسترسی به این عملیات مجاز نیست.",
+	CodeNotFound:               "مورد درخواستی یافت نشد.",
+	CodeMethodNotAllowed:       "متد درخواست برای این مسیر مجاز نیست.",
+	CodeConflict:               "این مورد از قبل وجود دارد.",
+	CodeInternal:               "خطای داخلی سرور رخ داد.",
 }
 
 const defaultMessage = "خطای ناشناخته رخ داد."

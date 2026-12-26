@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/authstore"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/passwordhash"
 )
@@ -33,6 +35,12 @@ var (
 	// ErrInactiveUser is returned when the credentials are valid but the user
 	// account is disabled.
 	ErrInactiveUser = errors.New("auth: inactive user")
+	// ErrInvalidRefreshToken برای توکن تازه‌سازی نامعتبر، ناموجود، باطل‌شده،
+	// منقضی یا متعلق به کاربر غیرفعال است.
+	ErrInvalidRefreshToken = errors.New("auth: invalid refresh token")
+	// ErrInvalidCurrentPassword وقتی رمز عبور فعلی در تغییر رمز نادرست باشد
+	// برگردانده می‌شود.
+	ErrInvalidCurrentPassword = errors.New("auth: invalid current password")
 )
 
 // LoginResult is the outcome of a successful login.
@@ -43,9 +51,12 @@ type LoginResult struct {
 	User         authstore.User
 }
 
-// Service is the authentication service used by HTTP controllers.
+// Service سرویس احراز هویت است که توسط کنترلرهای HTTP استفاده می‌شود.
 type Service interface {
 	Login(ctx context.Context, username, password string) (LoginResult, error)
+	Refresh(ctx context.Context, refreshToken string) (LoginResult, error)
+	Logout(ctx context.Context, sessionID uuid.UUID) error
+	ChangePassword(ctx context.Context, userID, currentSessionID uuid.UUID, currentPassword, newPassword string) error
 }
 
 type service struct {
@@ -191,6 +202,109 @@ func EnsureAdmin(ctx context.Context, store authstore.Store, username, password,
 			return nil
 		}
 		return fmt.Errorf("auth: create admin user: %w", err)
+	}
+	return nil
+}
+
+// Refresh توکن تازه‌سازی را با هش SHA-256 در store پیدا می‌کند و در صورت معتبر
+// بودن نشست و فعال بودن کاربر، توکن تازه‌سازی را در همان نشست می‌چرخاند و یک
+// توکن دسترسی جدید با همان شناسه نشست صادر می‌کند.
+func (s *service) Refresh(ctx context.Context, refreshToken string) (LoginResult, error) {
+	if refreshToken == "" {
+		return LoginResult{}, ErrInvalidRefreshToken
+	}
+
+	session, err := s.store.GetSessionByRefreshHash(ctx, hashRefreshToken(refreshToken))
+	if err != nil {
+		if errors.Is(err, authstore.ErrNotFound) {
+			return LoginResult{}, ErrInvalidRefreshToken
+		}
+		return LoginResult{}, fmt.Errorf("auth: get session by refresh hash: %w", err)
+	}
+
+	now := s.now().UTC()
+	if session.RevokedAt != nil || !session.ExpiresAt.After(now) {
+		return LoginResult{}, ErrInvalidRefreshToken
+	}
+
+	user, err := s.store.GetUserByID(ctx, session.UserID)
+	if err != nil {
+		if errors.Is(err, authstore.ErrNotFound) {
+			return LoginResult{}, ErrInvalidRefreshToken
+		}
+		return LoginResult{}, fmt.Errorf("auth: get user for refresh: %w", err)
+	}
+	if !user.IsActive {
+		return LoginResult{}, ErrInvalidRefreshToken
+	}
+
+	rawRefresh, refreshHash, err := newRefreshToken()
+	if err != nil {
+		return LoginResult{}, err
+	}
+	accessToken, err := s.signer.IssueAccessToken(user, session.ID)
+	if err != nil {
+		return LoginResult{}, fmt.Errorf("auth: issue access token: %w", err)
+	}
+	if err := s.store.UpdateSessionRefresh(ctx, session.ID, refreshHash, now.Add(s.refreshTTL)); err != nil {
+		if errors.Is(err, authstore.ErrNotFound) {
+			return LoginResult{}, ErrInvalidRefreshToken
+		}
+		return LoginResult{}, fmt.Errorf("auth: update session refresh: %w", err)
+	}
+
+	return LoginResult{
+		AccessToken:  accessToken,
+		RefreshToken: rawRefresh,
+		ExpiresIn:    int(s.signer.AccessTTL() / time.Second),
+		User:         user,
+	}, nil
+}
+
+// Logout نشست فعلی را باطل می‌کند. اگر نشست از قبل وجود نداشته باشد، خروج
+// موفق در نظر گرفته می‌شود.
+func (s *service) Logout(ctx context.Context, sessionID uuid.UUID) error {
+	if sessionID == uuid.Nil {
+		return errors.New("auth: session id is required")
+	}
+	if err := s.store.RevokeSession(ctx, sessionID); err != nil {
+		if errors.Is(err, authstore.ErrNotFound) {
+			return nil
+		}
+		return fmt.Errorf("auth: revoke session: %w", err)
+	}
+	return nil
+}
+
+// ChangePassword رمز عبور فعلی را بررسی می‌کند، هش رمز جدید را ذخیره می‌کند و
+// همه نشست‌های دیگر کاربر را به‌جز نشست فعلی باطل می‌کند.
+func (s *service) ChangePassword(ctx context.Context, userID, currentSessionID uuid.UUID, currentPassword, newPassword string) error {
+	if userID == uuid.Nil || currentSessionID == uuid.Nil {
+		return errors.New("auth: user id and session id are required")
+	}
+
+	user, err := s.store.GetUserByID(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("auth: get user: %w", err)
+	}
+
+	ok, err := passwordhash.Verify(currentPassword, user.PasswordHash)
+	if err != nil {
+		return fmt.Errorf("auth: verify current password: %w", err)
+	}
+	if !ok {
+		return ErrInvalidCurrentPassword
+	}
+
+	hash, err := passwordhash.Hash(newPassword)
+	if err != nil {
+		return fmt.Errorf("auth: hash new password: %w", err)
+	}
+	if err := s.store.UpdateUserPassword(ctx, userID, hash); err != nil {
+		return fmt.Errorf("auth: update password: %w", err)
+	}
+	if err := s.store.RevokeUserSessionsExcept(ctx, userID, currentSessionID); err != nil {
+		return fmt.Errorf("auth: revoke other sessions: %w", err)
 	}
 	return nil
 }

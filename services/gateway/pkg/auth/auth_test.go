@@ -61,6 +61,38 @@ type fakeStore struct {
 	createSessions   []authstore.Session
 	createSessionErr error
 	revokedSessions  []uuid.UUID
+	revokeSessionErr error
+
+	getUserByIDCalls []uuid.UUID
+	getUserByIDErr   error
+
+	sessionsByHash               map[string]authstore.Session
+	getSessionByRefreshHashCalls []string
+	getSessionByRefreshHashErr   error
+	refreshUpdates               []refreshUpdateCall
+	updateRefreshErr             error
+
+	passwordUpdates   []passwordUpdateCall
+	updatePasswordErr error
+
+	revokeExceptCalls []revokeExceptCall
+	revokeExceptErr   error
+}
+
+type refreshUpdateCall struct {
+	sessionID uuid.UUID
+	hash      string
+	expiresAt time.Time
+}
+
+type passwordUpdateCall struct {
+	userID       uuid.UUID
+	passwordHash string
+}
+
+type revokeExceptCall struct {
+	userID          uuid.UUID
+	exceptSessionID uuid.UUID
 }
 
 func (f *fakeStore) GetUserByUsername(_ context.Context, username string) (authstore.User, error) {
@@ -105,6 +137,87 @@ func (f *fakeStore) CreateSession(_ context.Context, session authstore.Session) 
 
 func (f *fakeStore) RevokeSession(_ context.Context, id uuid.UUID) error {
 	f.revokedSessions = append(f.revokedSessions, id)
+	if f.revokeSessionErr != nil {
+		return f.revokeSessionErr
+	}
+	for hash, session := range f.sessionsByHash {
+		if session.ID == id && session.RevokedAt == nil {
+			now := time.Now()
+			session.RevokedAt = &now
+			f.sessionsByHash[hash] = session
+		}
+	}
+	return nil
+}
+
+func (f *fakeStore) GetUserByID(_ context.Context, id uuid.UUID) (authstore.User, error) {
+	f.getUserByIDCalls = append(f.getUserByIDCalls, id)
+	if f.getUserByIDErr != nil {
+		return authstore.User{}, f.getUserByIDErr
+	}
+	for _, user := range f.users {
+		if user.ID == id {
+			return user, nil
+		}
+	}
+	return authstore.User{}, authstore.ErrNotFound
+}
+
+func (f *fakeStore) GetSessionByRefreshHash(_ context.Context, refreshHash string) (authstore.Session, error) {
+	f.getSessionByRefreshHashCalls = append(f.getSessionByRefreshHashCalls, refreshHash)
+	if f.getSessionByRefreshHashErr != nil {
+		return authstore.Session{}, f.getSessionByRefreshHashErr
+	}
+	session, ok := f.sessionsByHash[refreshHash]
+	if !ok {
+		return authstore.Session{}, authstore.ErrNotFound
+	}
+	return session, nil
+}
+
+func (f *fakeStore) UpdateSessionRefresh(_ context.Context, id uuid.UUID, refreshHash string, expiresAt time.Time) error {
+	f.refreshUpdates = append(f.refreshUpdates, refreshUpdateCall{sessionID: id, hash: refreshHash, expiresAt: expiresAt})
+	if f.updateRefreshErr != nil {
+		return f.updateRefreshErr
+	}
+	for oldHash, session := range f.sessionsByHash {
+		if session.ID == id {
+			delete(f.sessionsByHash, oldHash)
+			session.RefreshTokenHash = refreshHash
+			session.ExpiresAt = expiresAt
+			f.sessionsByHash[refreshHash] = session
+			break
+		}
+	}
+	return nil
+}
+
+func (f *fakeStore) UpdateUserPassword(_ context.Context, id uuid.UUID, passwordHash string) error {
+	f.passwordUpdates = append(f.passwordUpdates, passwordUpdateCall{userID: id, passwordHash: passwordHash})
+	if f.updatePasswordErr != nil {
+		return f.updatePasswordErr
+	}
+	for name, user := range f.users {
+		if user.ID == id {
+			user.PasswordHash = passwordHash
+			f.users[name] = user
+		}
+	}
+	return nil
+}
+
+func (f *fakeStore) RevokeUserSessionsExcept(_ context.Context, userID, exceptSessionID uuid.UUID) error {
+	f.revokeExceptCalls = append(f.revokeExceptCalls, revokeExceptCall{userID: userID, exceptSessionID: exceptSessionID})
+	if f.revokeExceptErr != nil {
+		return f.revokeExceptErr
+	}
+	for hash, session := range f.sessionsByHash {
+		if session.UserID == userID && session.ID != exceptSessionID && session.RevokedAt == nil {
+			now := time.Now()
+			session.RevokedAt = &now
+			f.sessionsByHash[hash] = session
+		}
+	}
 	return nil
 }
 
@@ -583,6 +696,525 @@ func TestEnsureAdminErrors(t *testing.T) {
 		}
 		if strings.Contains(err.Error(), password) {
 			t.Fatal("error must not contain the admin password")
+		}
+	})
+}
+
+func newRefreshFixture(t *testing.T) (*fakeStore, *service, authstore.User, authstore.Session, string, time.Time) {
+	t.Helper()
+
+	const refreshTTL = 7 * 24 * time.Hour
+	fixedNow := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	user := authstore.User{
+		ID:           uuid.New(),
+		Username:     "admin",
+		PasswordHash: testPasswordHash(t),
+		DisplayName:  "Administrator",
+		Role:         authstore.RoleAdmin,
+		IsActive:     true,
+	}
+	oldRaw := "old-refresh-token-value"
+	oldHash := hashRefreshToken(oldRaw)
+	session := authstore.Session{
+		ID:               uuid.New(),
+		UserID:           user.ID,
+		RefreshTokenHash: oldHash,
+		ExpiresAt:        fixedNow.Add(time.Hour),
+		CreatedAt:        fixedNow.Add(-time.Hour),
+	}
+	store := &fakeStore{
+		users:          map[string]authstore.User{"admin": user},
+		sessionsByHash: map[string]authstore.Session{oldHash: session},
+	}
+	signer := newTestSigner(t, 15*time.Minute)
+	svcIface, err := NewService(store, signer, refreshTTL)
+	if err != nil {
+		t.Fatalf("NewService() error = %v", err)
+	}
+	svc := svcIface.(*service)
+	svc.now = func() time.Time { return fixedNow }
+	return store, svc, user, session, oldRaw, fixedNow
+}
+
+func TestRefreshSuccessRotatesToken(t *testing.T) {
+	store, svc, user, session, oldRaw, fixedNow := newRefreshFixture(t)
+	const refreshTTL = 7 * 24 * time.Hour
+
+	result, err := svc.Refresh(context.Background(), oldRaw)
+	if err != nil {
+		t.Fatalf("Refresh() error = %v", err)
+	}
+	if result.User != user {
+		t.Fatalf("Refresh() user = %+v, want %+v", result.User, user)
+	}
+	if result.AccessToken == "" {
+		t.Fatal("expected non-empty access token")
+	}
+	if result.RefreshToken == "" || result.RefreshToken == oldRaw {
+		t.Fatalf("expected rotated refresh token, got %q", result.RefreshToken)
+	}
+	if result.ExpiresIn != 900 {
+		t.Fatalf("ExpiresIn = %d, want 900", result.ExpiresIn)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(result.RefreshToken)
+	if err != nil {
+		t.Fatalf("refresh token is not raw base64url: %v", err)
+	}
+	if len(raw) != 32 {
+		t.Fatalf("refresh token decoded length = %d, want 32", len(raw))
+	}
+	if strings.ContainsAny(result.RefreshToken, "+/=") {
+		t.Fatalf("refresh token must be unpadded base64url, got %q", result.RefreshToken)
+	}
+
+	if len(store.getSessionByRefreshHashCalls) != 1 || store.getSessionByRefreshHashCalls[0] != hashRefreshToken(oldRaw) {
+		t.Fatalf("refresh hash lookups = %v, want [%s]", store.getSessionByRefreshHashCalls, hashRefreshToken(oldRaw))
+	}
+	if len(store.refreshUpdates) != 1 {
+		t.Fatalf("refresh updates = %d, want 1", len(store.refreshUpdates))
+	}
+	update := store.refreshUpdates[0]
+	if update.sessionID != session.ID {
+		t.Fatalf("updated session id = %s, want %s", update.sessionID, session.ID)
+	}
+	if update.hash != hashRefreshToken(result.RefreshToken) {
+		t.Fatalf("updated refresh hash = %q, want hash of new token", update.hash)
+	}
+	if !update.expiresAt.Equal(fixedNow.Add(refreshTTL)) {
+		t.Fatalf("updated expires_at = %v, want %v", update.expiresAt, fixedNow.Add(refreshTTL))
+	}
+
+	claims, err := authtoken.Verify(result.AccessToken, svc.signer.PublicKey())
+	if err != nil {
+		t.Fatalf("verify access token: %v", err)
+	}
+	if claims.Subject != user.ID.String() || claims.SessionID != session.ID.String() {
+		t.Fatalf("unexpected sub/sid claims: sub=%q sid=%q", claims.Subject, claims.SessionID)
+	}
+	if claims.Role != user.Role || claims.Username != user.Username {
+		t.Fatalf("unexpected role/username claims: role=%q username=%q", claims.Role, claims.Username)
+	}
+	if claims.ExpiresAt == nil || claims.IssuedAt == nil || claims.ExpiresAt.Sub(claims.IssuedAt.Time) != 15*time.Minute {
+		t.Fatalf("unexpected token lifetime: iat=%v exp=%v", claims.IssuedAt, claims.ExpiresAt)
+	}
+
+	reused, err := svc.Refresh(context.Background(), oldRaw)
+	if !errors.Is(err, ErrInvalidRefreshToken) {
+		t.Fatalf("Refresh(old token) error = %v, want ErrInvalidRefreshToken", err)
+	}
+	if reused != (LoginResult{}) {
+		t.Fatalf("Refresh(old token) result = %+v, want zero value", reused)
+	}
+	if len(store.refreshUpdates) != 1 {
+		t.Fatalf("old token must not update session again, updates = %d", len(store.refreshUpdates))
+	}
+
+	rotated, err := svc.Refresh(context.Background(), result.RefreshToken)
+	if err != nil {
+		t.Fatalf("Refresh(new token) error = %v", err)
+	}
+	if rotated.RefreshToken == result.RefreshToken || rotated.RefreshToken == oldRaw {
+		t.Fatalf("expected another rotated refresh token, got %q", rotated.RefreshToken)
+	}
+	if len(store.refreshUpdates) != 2 {
+		t.Fatalf("refresh updates = %d, want 2", len(store.refreshUpdates))
+	}
+	secondUpdate := store.refreshUpdates[1]
+	if secondUpdate.sessionID != session.ID {
+		t.Fatalf("second updated session id = %s, want %s", secondUpdate.sessionID, session.ID)
+	}
+	if secondUpdate.hash != hashRefreshToken(rotated.RefreshToken) {
+		t.Fatal("second update hash does not match rotated token")
+	}
+	if !secondUpdate.expiresAt.Equal(fixedNow.Add(refreshTTL)) {
+		t.Fatalf("second updated expires_at = %v, want %v", secondUpdate.expiresAt, fixedNow.Add(refreshTTL))
+	}
+	rotatedClaims, err := authtoken.Verify(rotated.AccessToken, svc.signer.PublicKey())
+	if err != nil {
+		t.Fatalf("verify rotated access token: %v", err)
+	}
+	if rotatedClaims.SessionID != session.ID.String() {
+		t.Fatalf("rotated access token sid = %q, want %q", rotatedClaims.SessionID, session.ID.String())
+	}
+}
+
+func TestRefreshErrors(t *testing.T) {
+	boom := errors.New("db unavailable")
+
+	cases := []struct {
+		name            string
+		token           func(old string) string
+		mutate          func(f *fakeStore, fixedNow time.Time)
+		wantInvalid     bool
+		wantErr         error
+		wantLookupCalls int
+		wantUpdates     int
+	}{
+		{
+			name:            "empty token",
+			token:           func(string) string { return "" },
+			wantInvalid:     true,
+			wantLookupCalls: 0,
+		},
+		{
+			name: "unknown token",
+			mutate: func(f *fakeStore, _ time.Time) {
+				f.sessionsByHash = map[string]authstore.Session{}
+			},
+			wantInvalid:     true,
+			wantLookupCalls: 1,
+		},
+		{
+			name: "lookup error",
+			mutate: func(f *fakeStore, _ time.Time) {
+				f.getSessionByRefreshHashErr = boom
+			},
+			wantErr:         boom,
+			wantLookupCalls: 1,
+		},
+		{
+			name: "revoked session",
+			mutate: func(f *fakeStore, fixedNow time.Time) {
+				revokedAt := fixedNow.Add(-time.Minute)
+				for hash, session := range f.sessionsByHash {
+					session.RevokedAt = &revokedAt
+					f.sessionsByHash[hash] = session
+				}
+			},
+			wantInvalid:     true,
+			wantLookupCalls: 1,
+		},
+		{
+			name: "expired session",
+			mutate: func(f *fakeStore, fixedNow time.Time) {
+				for hash, session := range f.sessionsByHash {
+					session.ExpiresAt = fixedNow
+					f.sessionsByHash[hash] = session
+				}
+			},
+			wantInvalid:     true,
+			wantLookupCalls: 1,
+		},
+		{
+			name: "user not found",
+			mutate: func(f *fakeStore, _ time.Time) {
+				f.users = map[string]authstore.User{}
+			},
+			wantInvalid:     true,
+			wantLookupCalls: 1,
+		},
+		{
+			name: "inactive user",
+			mutate: func(f *fakeStore, _ time.Time) {
+				for name, user := range f.users {
+					user.IsActive = false
+					f.users[name] = user
+				}
+			},
+			wantInvalid:     true,
+			wantLookupCalls: 1,
+		},
+		{
+			name: "user lookup error",
+			mutate: func(f *fakeStore, _ time.Time) {
+				f.getUserByIDErr = boom
+			},
+			wantErr:         boom,
+			wantLookupCalls: 1,
+		},
+		{
+			name: "update session not found",
+			mutate: func(f *fakeStore, _ time.Time) {
+				f.updateRefreshErr = authstore.ErrNotFound
+			},
+			wantInvalid:     true,
+			wantLookupCalls: 1,
+			wantUpdates:     1,
+		},
+		{
+			name: "update session error",
+			mutate: func(f *fakeStore, _ time.Time) {
+				f.updateRefreshErr = boom
+			},
+			wantErr:         boom,
+			wantLookupCalls: 1,
+			wantUpdates:     1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store, svc, _, _, oldRaw, fixedNow := newRefreshFixture(t)
+			if tc.mutate != nil {
+				tc.mutate(store, fixedNow)
+			}
+			token := oldRaw
+			if tc.token != nil {
+				token = tc.token(oldRaw)
+			}
+
+			result, err := svc.Refresh(context.Background(), token)
+			if result != (LoginResult{}) {
+				t.Fatalf("Refresh() result = %+v, want zero value", result)
+			}
+			if tc.wantInvalid {
+				if !errors.Is(err, ErrInvalidRefreshToken) {
+					t.Fatalf("Refresh() error = %v, want ErrInvalidRefreshToken", err)
+				}
+			}
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("Refresh() error = %v, want wrapped %v", err, tc.wantErr)
+				}
+				if errors.Is(err, ErrInvalidRefreshToken) {
+					t.Fatal("internal error must not match ErrInvalidRefreshToken")
+				}
+			}
+			if len(store.getSessionByRefreshHashCalls) != tc.wantLookupCalls {
+				t.Fatalf("refresh hash lookups = %d, want %d", len(store.getSessionByRefreshHashCalls), tc.wantLookupCalls)
+			}
+			if len(store.refreshUpdates) != tc.wantUpdates {
+				t.Fatalf("refresh updates = %d, want %d", len(store.refreshUpdates), tc.wantUpdates)
+			}
+		})
+	}
+}
+
+func TestLogoutRevokesSession(t *testing.T) {
+	sessionID := uuid.New()
+	store := &fakeStore{}
+	svc, err := NewService(store, newTestSigner(t, time.Minute), time.Hour)
+	if err != nil {
+		t.Fatalf("NewService() error = %v", err)
+	}
+
+	if err := svc.Logout(context.Background(), sessionID); err != nil {
+		t.Fatalf("Logout() error = %v", err)
+	}
+	if len(store.revokedSessions) != 1 || store.revokedSessions[0] != sessionID {
+		t.Fatalf("revoked sessions = %v, want [%s]", store.revokedSessions, sessionID)
+	}
+}
+
+func TestLogoutErrors(t *testing.T) {
+	t.Run("not found is idempotent", func(t *testing.T) {
+		store := &fakeStore{revokeSessionErr: authstore.ErrNotFound}
+		svc, err := NewService(store, newTestSigner(t, time.Minute), time.Hour)
+		if err != nil {
+			t.Fatalf("NewService() error = %v", err)
+		}
+		if err := svc.Logout(context.Background(), uuid.New()); err != nil {
+			t.Fatalf("Logout() error = %v, want nil", err)
+		}
+		if len(store.revokedSessions) != 1 {
+			t.Fatalf("revoked sessions = %d, want 1 attempt", len(store.revokedSessions))
+		}
+	})
+
+	t.Run("store error", func(t *testing.T) {
+		boom := errors.New("update failed")
+		store := &fakeStore{revokeSessionErr: boom}
+		svc, err := NewService(store, newTestSigner(t, time.Minute), time.Hour)
+		if err != nil {
+			t.Fatalf("NewService() error = %v", err)
+		}
+		err = svc.Logout(context.Background(), uuid.New())
+		if !errors.Is(err, boom) {
+			t.Fatalf("Logout() error = %v, want wrapped boom", err)
+		}
+	})
+
+	t.Run("nil session id", func(t *testing.T) {
+		store := &fakeStore{}
+		svc, err := NewService(store, newTestSigner(t, time.Minute), time.Hour)
+		if err != nil {
+			t.Fatalf("NewService() error = %v", err)
+		}
+		if err := svc.Logout(context.Background(), uuid.Nil); err == nil {
+			t.Fatal("Logout(nil) error = nil, want error")
+		}
+		if len(store.revokedSessions) != 0 {
+			t.Fatal("store must not be called for nil session id")
+		}
+	})
+}
+
+func TestChangePasswordSuccess(t *testing.T) {
+	hash := testPasswordHash(t)
+	user := authstore.User{
+		ID:           uuid.New(),
+		Username:     "admin",
+		PasswordHash: hash,
+		Role:         authstore.RoleAdmin,
+		IsActive:     true,
+	}
+	currentSessionID := uuid.New()
+	otherSessionID := uuid.New()
+	store := &fakeStore{
+		users: map[string]authstore.User{"admin": user},
+		sessionsByHash: map[string]authstore.Session{
+			"current": {ID: currentSessionID, UserID: user.ID},
+			"other":   {ID: otherSessionID, UserID: user.ID},
+		},
+	}
+	svc, err := NewService(store, newTestSigner(t, time.Minute), time.Hour)
+	if err != nil {
+		t.Fatalf("NewService() error = %v", err)
+	}
+
+	const newPassword = "new-secret-456"
+	if err := svc.ChangePassword(context.Background(), user.ID, currentSessionID, testLoginPassword, newPassword); err != nil {
+		t.Fatalf("ChangePassword() error = %v", err)
+	}
+
+	if len(store.passwordUpdates) != 1 {
+		t.Fatalf("password updates = %d, want 1", len(store.passwordUpdates))
+	}
+	update := store.passwordUpdates[0]
+	if update.userID != user.ID {
+		t.Fatalf("password update user id = %s, want %s", update.userID, user.ID)
+	}
+	if update.passwordHash == hash || update.passwordHash == newPassword {
+		t.Fatal("stored password must be a new hash")
+	}
+	ok, err := passwordhash.Verify(newPassword, update.passwordHash)
+	if err != nil || !ok {
+		t.Fatalf("new password hash does not verify: ok=%v err=%v", ok, err)
+	}
+	ok, err = passwordhash.Verify(testLoginPassword, update.passwordHash)
+	if err != nil {
+		t.Fatalf("verify old password against new hash: %v", err)
+	}
+	if ok {
+		t.Fatal("old password must not verify against the new hash")
+	}
+	stored := store.users["admin"]
+	if stored.PasswordHash != update.passwordHash {
+		t.Fatal("store user password hash was not updated")
+	}
+
+	if len(store.revokeExceptCalls) != 1 {
+		t.Fatalf("revoke except calls = %d, want 1", len(store.revokeExceptCalls))
+	}
+	call := store.revokeExceptCalls[0]
+	if call.userID != user.ID || call.exceptSessionID != currentSessionID {
+		t.Fatalf("revoke except call = %+v, want user=%s except=%s", call, user.ID, currentSessionID)
+	}
+	current := store.sessionsByHash["current"]
+	if current.RevokedAt != nil {
+		t.Fatal("current session must remain active")
+	}
+	other := store.sessionsByHash["other"]
+	if other.RevokedAt == nil {
+		t.Fatal("other sessions must be revoked")
+	}
+}
+
+func TestChangePasswordErrors(t *testing.T) {
+	boom := errors.New("db unavailable")
+
+	type fixture struct {
+		store *fakeStore
+		svc   Service
+		user  authstore.User
+	}
+	newFixture := func(t *testing.T) fixture {
+		t.Helper()
+		user := authstore.User{
+			ID:           uuid.New(),
+			Username:     "admin",
+			PasswordHash: testPasswordHash(t),
+			Role:         authstore.RoleAdmin,
+			IsActive:     true,
+		}
+		store := &fakeStore{users: map[string]authstore.User{"admin": user}}
+		svc, err := NewService(store, newTestSigner(t, time.Minute), time.Hour)
+		if err != nil {
+			t.Fatalf("NewService() error = %v", err)
+		}
+		return fixture{store: store, svc: svc, user: user}
+	}
+
+	t.Run("wrong current password", func(t *testing.T) {
+		f := newFixture(t)
+		err := f.svc.ChangePassword(context.Background(), f.user.ID, uuid.New(), "wrong-password", "new-secret-456")
+		if !errors.Is(err, ErrInvalidCurrentPassword) {
+			t.Fatalf("ChangePassword() error = %v, want ErrInvalidCurrentPassword", err)
+		}
+		if len(f.store.passwordUpdates) != 0 || len(f.store.revokeExceptCalls) != 0 {
+			t.Fatal("wrong password must not update password or revoke sessions")
+		}
+	})
+
+	t.Run("user lookup error", func(t *testing.T) {
+		f := newFixture(t)
+		f.store.getUserByIDErr = boom
+		err := f.svc.ChangePassword(context.Background(), f.user.ID, uuid.New(), testLoginPassword, "new-secret-456")
+		if !errors.Is(err, boom) {
+			t.Fatalf("ChangePassword() error = %v, want wrapped boom", err)
+		}
+		if len(f.store.passwordUpdates) != 0 || len(f.store.revokeExceptCalls) != 0 {
+			t.Fatal("lookup error must not update password or revoke sessions")
+		}
+	})
+
+	t.Run("user not found", func(t *testing.T) {
+		f := newFixture(t)
+		f.store.users = map[string]authstore.User{}
+		err := f.svc.ChangePassword(context.Background(), f.user.ID, uuid.New(), testLoginPassword, "new-secret-456")
+		if !errors.Is(err, authstore.ErrNotFound) {
+			t.Fatalf("ChangePassword() error = %v, want ErrNotFound", err)
+		}
+	})
+
+	t.Run("invalid stored hash", func(t *testing.T) {
+		f := newFixture(t)
+		user := f.user
+		user.PasswordHash = "not-a-valid-hash"
+		f.store.users["admin"] = user
+		err := f.svc.ChangePassword(context.Background(), f.user.ID, uuid.New(), testLoginPassword, "new-secret-456")
+		if !errors.Is(err, passwordhash.ErrInvalidHash) {
+			t.Fatalf("ChangePassword() error = %v, want wrapped ErrInvalidHash", err)
+		}
+		if len(f.store.passwordUpdates) != 0 || len(f.store.revokeExceptCalls) != 0 {
+			t.Fatal("invalid hash must not update password or revoke sessions")
+		}
+	})
+
+	t.Run("update password error", func(t *testing.T) {
+		f := newFixture(t)
+		f.store.updatePasswordErr = boom
+		err := f.svc.ChangePassword(context.Background(), f.user.ID, uuid.New(), testLoginPassword, "new-secret-456")
+		if !errors.Is(err, boom) {
+			t.Fatalf("ChangePassword() error = %v, want wrapped boom", err)
+		}
+		if len(f.store.passwordUpdates) != 1 || len(f.store.revokeExceptCalls) != 0 {
+			t.Fatalf("updates=%d revokeExcept=%d, want 1 and 0", len(f.store.passwordUpdates), len(f.store.revokeExceptCalls))
+		}
+	})
+
+	t.Run("revoke other sessions error", func(t *testing.T) {
+		f := newFixture(t)
+		f.store.revokeExceptErr = boom
+		err := f.svc.ChangePassword(context.Background(), f.user.ID, uuid.New(), testLoginPassword, "new-secret-456")
+		if !errors.Is(err, boom) {
+			t.Fatalf("ChangePassword() error = %v, want wrapped boom", err)
+		}
+		if len(f.store.passwordUpdates) != 1 || len(f.store.revokeExceptCalls) != 1 {
+			t.Fatalf("updates=%d revokeExcept=%d, want 1 and 1", len(f.store.passwordUpdates), len(f.store.revokeExceptCalls))
+		}
+	})
+
+	t.Run("nil ids", func(t *testing.T) {
+		f := newFixture(t)
+		if err := f.svc.ChangePassword(context.Background(), uuid.Nil, uuid.New(), testLoginPassword, "new-secret-456"); err == nil {
+			t.Fatal("expected error for nil user id")
+		}
+		if err := f.svc.ChangePassword(context.Background(), f.user.ID, uuid.Nil, testLoginPassword, "new-secret-456"); err == nil {
+			t.Fatal("expected error for nil session id")
+		}
+		if len(f.store.passwordUpdates) != 0 || len(f.store.revokeExceptCalls) != 0 {
+			t.Fatal("nil ids must not touch the store")
 		}
 	})
 }

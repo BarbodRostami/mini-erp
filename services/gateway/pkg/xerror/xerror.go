@@ -57,6 +57,9 @@ func Validation(fields map[string]string) *Error {
 	return e
 }
 
+// InvalidCurrentPassword یک خطای 400 برای رمز عبور فعلی نادرست برمی‌گرداند.
+func InvalidCurrentPassword() *Error { return New(CodeInvalidCurrentPassword) }
+
 // Unauthorized returns a 401 Unauthorized error.
 func Unauthorized() *Error { return New(CodeUnauthorized) }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/auth"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/authstore"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/authtoken"
+	"github.com/BarbodRostami/minierp/services/gateway/pkg/passwordhash"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/requestid"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/xerror"
 )
@@ -28,8 +29,17 @@ type stubStore struct {
 
 type fakeAuthStore struct {
 	authstore.Store
-	users    map[uuid.UUID]authstore.User
-	sessions map[uuid.UUID]authstore.Session
+	users          map[uuid.UUID]authstore.User
+	sessions       map[uuid.UUID]authstore.Session
+	sessionsByHash map[string]uuid.UUID
+}
+
+func newFakeAuthStore() *fakeAuthStore {
+	return &fakeAuthStore{
+		users:          make(map[uuid.UUID]authstore.User),
+		sessions:       make(map[uuid.UUID]authstore.Session),
+		sessionsByHash: make(map[string]uuid.UUID),
+	}
 }
 
 func (s *fakeAuthStore) GetUserByID(_ context.Context, id uuid.UUID) (authstore.User, error) {
@@ -40,12 +50,88 @@ func (s *fakeAuthStore) GetUserByID(_ context.Context, id uuid.UUID) (authstore.
 	return user, nil
 }
 
+func (s *fakeAuthStore) GetUserByUsername(_ context.Context, username string) (authstore.User, error) {
+	for _, user := range s.users {
+		if user.Username == username {
+			return user, nil
+		}
+	}
+	return authstore.User{}, authstore.ErrNotFound
+}
+
+func (s *fakeAuthStore) UpdateUserPassword(_ context.Context, id uuid.UUID, passwordHash string) error {
+	user, ok := s.users[id]
+	if !ok {
+		return authstore.ErrNotFound
+	}
+	user.PasswordHash = passwordHash
+	s.users[id] = user
+	return nil
+}
+
+func (s *fakeAuthStore) CreateSession(_ context.Context, session authstore.Session) (authstore.Session, error) {
+	session.ID = uuid.New()
+	session.CreatedAt = time.Now().UTC()
+	s.sessions[session.ID] = session
+	s.sessionsByHash[session.RefreshTokenHash] = session.ID
+	return session, nil
+}
+
 func (s *fakeAuthStore) GetSessionByID(_ context.Context, id uuid.UUID) (authstore.Session, error) {
 	session, ok := s.sessions[id]
 	if !ok {
 		return authstore.Session{}, authstore.ErrNotFound
 	}
 	return session, nil
+}
+
+func (s *fakeAuthStore) GetSessionByRefreshHash(_ context.Context, refreshHash string) (authstore.Session, error) {
+	id, ok := s.sessionsByHash[refreshHash]
+	if !ok {
+		return authstore.Session{}, authstore.ErrNotFound
+	}
+	session, ok := s.sessions[id]
+	if !ok {
+		return authstore.Session{}, authstore.ErrNotFound
+	}
+	return session, nil
+}
+
+func (s *fakeAuthStore) UpdateSessionRefresh(_ context.Context, id uuid.UUID, refreshHash string, expiresAt time.Time) error {
+	session, ok := s.sessions[id]
+	if !ok {
+		return authstore.ErrNotFound
+	}
+	delete(s.sessionsByHash, session.RefreshTokenHash)
+	session.RefreshTokenHash = refreshHash
+	session.ExpiresAt = expiresAt
+	s.sessions[id] = session
+	s.sessionsByHash[refreshHash] = id
+	return nil
+}
+
+func (s *fakeAuthStore) RevokeSession(_ context.Context, id uuid.UUID) error {
+	session, ok := s.sessions[id]
+	if !ok {
+		return authstore.ErrNotFound
+	}
+	if session.RevokedAt == nil {
+		now := time.Now().UTC()
+		session.RevokedAt = &now
+	}
+	s.sessions[id] = session
+	return nil
+}
+
+func (s *fakeAuthStore) RevokeUserSessionsExcept(_ context.Context, userID, exceptSessionID uuid.UUID) error {
+	for id, session := range s.sessions {
+		if session.UserID == userID && id != exceptSessionID && session.RevokedAt == nil {
+			now := time.Now().UTC()
+			session.RevokedAt = &now
+			s.sessions[id] = session
+		}
+	}
+	return nil
 }
 
 func newTestApp(t *testing.T, cfg Config, logger *slog.Logger) *App {
@@ -508,5 +594,252 @@ func TestMeRouteReturnsCurrentUser(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "password_hash") || strings.Contains(rec.Body.String(), "argon2id-hash-must-not-leak") {
 		t.Fatalf("/v1/me response leaked password hash: %s", rec.Body.String())
+	}
+}
+
+func doJSONRequest(t *testing.T, handler http.Handler, method, path, body, bearerToken, reqID string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if bearerToken != "" {
+		req.Header.Set("Authorization", "Bearer "+bearerToken)
+	}
+	if reqID != "" {
+		req.Header.Set(requestid.Header, reqID)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+type loginTokens struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+}
+
+func loginForTest(t *testing.T, handler http.Handler, username, password, reqID string) loginTokens {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{"username": username, "password": password})
+	if err != nil {
+		t.Fatalf("marshal login body: %v", err)
+	}
+	rec := doJSONRequest(t, handler, http.MethodPost, "/v1/auth/login", string(body), "", reqID)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var tokens loginTokens
+	if err := json.Unmarshal(rec.Body.Bytes(), &tokens); err != nil {
+		t.Fatalf("decode login response: %v", err)
+	}
+	if tokens.AccessToken == "" || tokens.RefreshToken == "" {
+		t.Fatalf("login returned empty tokens: %+v", tokens)
+	}
+	return tokens
+}
+
+func newIntegrationApp(t *testing.T) (*App, *fakeAuthStore, uuid.UUID) {
+	t.Helper()
+	now := time.Now().UTC()
+	hash, err := passwordhash.Hash("secret123")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	user := authstore.User{
+		ID:           uuid.New(),
+		Username:     "admin",
+		PasswordHash: hash,
+		DisplayName:  "Administrator",
+		Role:         authstore.RoleAdmin,
+		IsActive:     true,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	store := newFakeAuthStore()
+	store.users[user.ID] = user
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a, _ := newTestAppWithDeps(t, Config{}, store, logger)
+	return a, store, user.ID
+}
+
+func TestRefreshRouteRegistered(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a := newTestApp(t, Config{}, logger)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/refresh", strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(requestid.Header, "refresh-req-1")
+	rec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected status 400 from refresh validation, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var body testEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Success || body.Code != http.StatusBadRequest || body.RequestID != "refresh-req-1" {
+		t.Fatalf("unexpected envelope: %+v", body)
+	}
+	if body.Fields["refresh_token"] == "" {
+		t.Fatalf("expected refresh_token field error, got %v", body.Fields)
+	}
+}
+
+func TestLogoutRouteRequiresAuth(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a := newTestApp(t, Config{}, logger)
+
+	rec := doJSONRequest(t, a.Handler(), http.MethodPost, "/v1/auth/logout", "", "", "logout-req-1")
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status 401, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var body testEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Success || body.Code != http.StatusUnauthorized || body.RequestID != "logout-req-1" {
+		t.Fatalf("unexpected envelope: %+v", body)
+	}
+	if body.Message != xerror.Message(xerror.CodeUnauthorized) {
+		t.Fatalf("unexpected message: %q", body.Message)
+	}
+}
+
+func TestChangePasswordRouteRequiresAuth(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a := newTestApp(t, Config{}, logger)
+
+	rec := doJSONRequest(t, a.Handler(), http.MethodPut, "/v1/me/password",
+		`{"current_password":"secret123","new_password":"newsecret456"}`, "", "password-req-1")
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status 401, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var body testEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Success || body.Code != http.StatusUnauthorized || body.RequestID != "password-req-1" {
+		t.Fatalf("unexpected envelope: %+v", body)
+	}
+}
+
+func TestRefreshRotationAndLogoutFlow(t *testing.T) {
+	a, _, _ := newIntegrationApp(t)
+	handler := a.Handler()
+
+	initial := loginForTest(t, handler, "admin", "secret123", "flow-login")
+
+	rec := doJSONRequest(t, handler, http.MethodPost, "/v1/auth/refresh",
+		`{"refresh_token":"`+initial.RefreshToken+`"}`, "", "flow-refresh-1")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("refresh status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var rotated loginTokens
+	if err := json.Unmarshal(rec.Body.Bytes(), &rotated); err != nil {
+		t.Fatalf("decode refresh response: %v", err)
+	}
+	if rotated.AccessToken == "" || rotated.RefreshToken == "" {
+		t.Fatalf("refresh returned empty tokens: %+v", rotated)
+	}
+	if rotated.RefreshToken == initial.RefreshToken {
+		t.Fatal("refresh token was not rotated")
+	}
+
+	rec = doJSONRequest(t, handler, http.MethodPost, "/v1/auth/refresh",
+		`{"refresh_token":"`+initial.RefreshToken+`"}`, "", "flow-refresh-old")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("old refresh token status = %d, want 401: %s", rec.Code, rec.Body.String())
+	}
+	var env testEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode old refresh response: %v", err)
+	}
+	if env.Success || env.Code != http.StatusUnauthorized || env.RequestID != "flow-refresh-old" ||
+		env.Message != xerror.Message(xerror.CodeUnauthorized) {
+		t.Fatalf("unexpected old refresh envelope: %+v", env)
+	}
+
+	rec = doJSONRequest(t, handler, http.MethodPost, "/v1/auth/logout", "", rotated.AccessToken, "flow-logout")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("logout status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if strings.TrimSpace(rec.Body.String()) != `{"status":"ok"}` {
+		t.Fatalf("logout body = %s, want status ok", rec.Body.String())
+	}
+
+	rec = doJSONRequest(t, handler, http.MethodGet, "/v1/me", "", rotated.AccessToken, "flow-me-after-logout")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("me after logout status = %d, want 401: %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSONRequest(t, handler, http.MethodPost, "/v1/auth/refresh",
+		`{"refresh_token":"`+rotated.RefreshToken+`"}`, "", "flow-refresh-after-logout")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("refresh after logout status = %d, want 401: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestChangePasswordFlow(t *testing.T) {
+	a, _, _ := newIntegrationApp(t)
+	handler := a.Handler()
+
+	sessionA := loginForTest(t, handler, "admin", "secret123", "pass-login-a")
+	sessionB := loginForTest(t, handler, "admin", "secret123", "pass-login-b")
+
+	rec := doJSONRequest(t, handler, http.MethodPut, "/v1/me/password",
+		`{"current_password":"wrong-password","new_password":"newsecret456"}`, sessionA.AccessToken, "pass-wrong")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("wrong current password status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	var env testEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode wrong password response: %v", err)
+	}
+	if env.Success || env.Code != http.StatusBadRequest || env.RequestID != "pass-wrong" ||
+		env.Message != xerror.Message(xerror.CodeInvalidCurrentPassword) {
+		t.Fatalf("unexpected wrong password envelope: %+v", env)
+	}
+
+	rec = doJSONRequest(t, handler, http.MethodPut, "/v1/me/password",
+		`{"current_password":"secret123","new_password":"newsecret456"}`, sessionA.AccessToken, "pass-change")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("change password status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if strings.TrimSpace(rec.Body.String()) != `{"status":"ok"}` {
+		t.Fatalf("change password body = %s, want status ok", rec.Body.String())
+	}
+
+	rec = doJSONRequest(t, handler, http.MethodGet, "/v1/me", "", sessionA.AccessToken, "pass-me-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("current session after password change status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSONRequest(t, handler, http.MethodGet, "/v1/me", "", sessionB.AccessToken, "pass-me-b")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("other session after password change status = %d, want 401: %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSONRequest(t, handler, http.MethodPost, "/v1/auth/refresh",
+		`{"refresh_token":"`+sessionB.RefreshToken+`"}`, "", "pass-refresh-b")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("other session refresh after password change status = %d, want 401: %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSONRequest(t, handler, http.MethodPost, "/v1/auth/refresh",
+		`{"refresh_token":"`+sessionA.RefreshToken+`"}`, "", "pass-refresh-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("current session refresh after password change status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSONRequest(t, handler, http.MethodPost, "/v1/auth/login",
+		`{"username":"admin","password":"secret123"}`, "", "pass-login-old")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("login with old password status = %d, want 401: %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSONRequest(t, handler, http.MethodPost, "/v1/auth/login",
+		`{"username":"admin","password":"newsecret456"}`, "", "pass-login-new")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login with new password status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 }

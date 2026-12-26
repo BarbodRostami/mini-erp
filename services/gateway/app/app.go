@@ -166,9 +166,14 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, logger *slog.Lo
 		xerror.Write(w, r, xerror.MethodNotAllowed())
 	})
 
+	authMiddleware := middlewares.AuthMiddleware(store, signer.PublicKey())
+
 	r.Get("/healthz", healthz)
 	r.Post("/v1/auth/login", authHandler.Login)
-	r.With(middlewares.AuthMiddleware(store, signer.PublicKey())).Get("/v1/me", authHandler.Me)
+	r.Post("/v1/auth/refresh", authHandler.Refresh)
+	r.With(authMiddleware).Get("/v1/me", authHandler.Me)
+	r.With(authMiddleware).Post("/v1/auth/logout", authHandler.Logout)
+	r.With(authMiddleware).Put("/v1/me/password", authHandler.ChangePassword)
 
 	return &App{
 		router: r,
