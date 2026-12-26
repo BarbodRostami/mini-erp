@@ -69,6 +69,14 @@ services:
     environment:
       GATEWAY_HTTP_ADDR: ":18080"
       DATABASE_URL: "postgres://${POSTGRES_USER:-minierp}:${POSTGRES_PASSWORD:-minierp_dev_password}@postgres:5432/${POSTGRES_DB:-minierp}?sslmode=disable"
+      # Optional base64-encoded 32-byte Ed25519 seed; empty generates a temporary key.
+      GATEWAY_JWT_PRIVATE_KEY: "${GATEWAY_JWT_PRIVATE_KEY:-}"
+      GATEWAY_ACCESS_TOKEN_TTL: "${GATEWAY_ACCESS_TOKEN_TTL:-15m}"
+      GATEWAY_REFRESH_TOKEN_TTL: "${GATEWAY_REFRESH_TOKEN_TTL:-168h}"
+      # Initial admin seed. WARNING: change the default password in production.
+      GATEWAY_ADMIN_USERNAME: "${GATEWAY_ADMIN_USERNAME:-admin}"
+      GATEWAY_ADMIN_PASSWORD: "${GATEWAY_ADMIN_PASSWORD:-admin123}"
+      GATEWAY_ADMIN_DISPLAY_NAME: "${GATEWAY_ADMIN_DISPLAY_NAME:-Administrator}"
     ports:
       - "${GATEWAY_PORT:-18080}:18080"
     healthcheck:

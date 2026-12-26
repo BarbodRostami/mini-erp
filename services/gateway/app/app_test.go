@@ -10,37 +10,183 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/BarbodRostami/minierp/services/gateway/pkg/auth"
+	"github.com/BarbodRostami/minierp/services/gateway/pkg/authstore"
+	"github.com/BarbodRostami/minierp/services/gateway/pkg/authtoken"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/requestid"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/xerror"
 )
 
+type stubStore struct {
+	authstore.Store
+}
+
+func newTestApp(t *testing.T, cfg Config, logger *slog.Logger) *App {
+	t.Helper()
+	key, err := authtoken.GenerateKey()
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	signer, err := auth.NewSigner(key, auth.DefaultAccessTokenTTL)
+	if err != nil {
+		t.Fatalf("new signer: %v", err)
+	}
+	a, err := New(cfg, stubStore{}, signer, logger)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	return a
+}
+
 func TestLoadConfig(t *testing.T) {
-	t.Setenv(HTTPAddrEnv, "")
-	t.Setenv(DatabaseURLEnv, "")
-	cfg := LoadConfig()
+	for _, name := range []string{
+		HTTPAddrEnv,
+		DatabaseURLEnv,
+		JWTPrivateKeyEnv,
+		AccessTokenTTLEnv,
+		RefreshTokenTTLEnv,
+		AdminUsernameEnv,
+		AdminPasswordEnv,
+		AdminDisplayNameEnv,
+	} {
+		t.Setenv(name, "")
+	}
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
 	if cfg.HTTPAddr != DefaultHTTPAddr {
 		t.Fatalf("expected default addr %q, got %q", DefaultHTTPAddr, cfg.HTTPAddr)
 	}
 	if cfg.DatabaseURL != "" {
 		t.Fatalf("expected empty database URL, got %q", cfg.DatabaseURL)
 	}
+	if cfg.JWTPrivateKey != "" {
+		t.Fatalf("expected empty JWT key, got %q", cfg.JWTPrivateKey)
+	}
+	if cfg.AccessTokenTTL != DefaultAccessTokenTTL || DefaultAccessTokenTTL != 15*time.Minute {
+		t.Fatalf("expected 15m access ttl, got %v", cfg.AccessTokenTTL)
+	}
+	if cfg.RefreshTokenTTL != DefaultRefreshTokenTTL || DefaultRefreshTokenTTL != 168*time.Hour {
+		t.Fatalf("expected 168h refresh ttl, got %v", cfg.RefreshTokenTTL)
+	}
+	if cfg.AdminUsername != DefaultAdminUsername || DefaultAdminUsername != "admin" {
+		t.Fatalf("expected default admin username admin, got %q", cfg.AdminUsername)
+	}
+	if cfg.AdminPassword != DefaultAdminPassword || DefaultAdminPassword != "admin123" {
+		t.Fatalf("expected default admin password admin123, got %q", cfg.AdminPassword)
+	}
+	if cfg.AdminDisplayName != DefaultAdminDisplayName || DefaultAdminDisplayName != "Administrator" {
+		t.Fatalf("expected default admin display name Administrator, got %q", cfg.AdminDisplayName)
+	}
 
-	const dsn = "postgres://minierp:minierp_dev_password@localhost:5432/minierp?sslmode=disable"
+	const (
+		dsn      = "postgres://minierp:minierp_dev_password@localhost:5432/minierp?sslmode=disable"
+		jwtKey   = "c2VlZC1zZWVkLXNlZWQtc2VlZC1zZWVkLXNlZWQtc2VlZA"
+		username = "root"
+		password = "s3cret-pass"
+		display  = "Root User"
+	)
 	t.Setenv(HTTPAddrEnv, "127.0.0.1:19090")
 	t.Setenv(DatabaseURLEnv, dsn)
-	cfg = LoadConfig()
+	t.Setenv(JWTPrivateKeyEnv, jwtKey)
+	t.Setenv(AccessTokenTTLEnv, "30m")
+	t.Setenv(RefreshTokenTTLEnv, "24h")
+	t.Setenv(AdminUsernameEnv, username)
+	t.Setenv(AdminPasswordEnv, password)
+	t.Setenv(AdminDisplayNameEnv, display)
+
+	cfg, err = LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
 	if cfg.HTTPAddr != "127.0.0.1:19090" {
 		t.Fatalf("expected env addr, got %q", cfg.HTTPAddr)
 	}
 	if cfg.DatabaseURL != dsn {
 		t.Fatalf("expected env database URL %q, got %q", dsn, cfg.DatabaseURL)
 	}
+	if cfg.JWTPrivateKey != jwtKey {
+		t.Fatalf("expected env JWT key, got %q", cfg.JWTPrivateKey)
+	}
+	if cfg.AccessTokenTTL != 30*time.Minute {
+		t.Fatalf("expected 30m access ttl, got %v", cfg.AccessTokenTTL)
+	}
+	if cfg.RefreshTokenTTL != 24*time.Hour {
+		t.Fatalf("expected 24h refresh ttl, got %v", cfg.RefreshTokenTTL)
+	}
+	if cfg.AdminUsername != username || cfg.AdminPassword != password || cfg.AdminDisplayName != display {
+		t.Fatalf("unexpected admin config: %+v", cfg)
+	}
+}
+
+func TestLoadConfigRejectsInvalidDurations(t *testing.T) {
+	t.Setenv(RefreshTokenTTLEnv, "")
+	t.Setenv(AccessTokenTTLEnv, "not-a-duration")
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("expected error for invalid access token ttl")
+	}
+
+	t.Setenv(AccessTokenTTLEnv, "")
+	t.Setenv(RefreshTokenTTLEnv, "0s")
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("expected error for non-positive refresh token ttl")
+	}
+}
+
+func TestNewRejectsNilDependencies(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	key, err := authtoken.GenerateKey()
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	signer, err := auth.NewSigner(key, auth.DefaultAccessTokenTTL)
+	if err != nil {
+		t.Fatalf("new signer: %v", err)
+	}
+
+	if _, err := New(Config{}, nil, signer, logger); err == nil {
+		t.Fatal("expected error for nil store")
+	}
+	if _, err := New(Config{}, stubStore{}, nil, logger); err == nil {
+		t.Fatal("expected error for nil signer")
+	}
+}
+
+func TestLoginRouteRegistered(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a := newTestApp(t, Config{}, logger)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/login", strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(requestid.Header, "login-req-1")
+	rec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected status 400 from login validation, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var body testEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.Success || body.Code != http.StatusBadRequest {
+		t.Fatalf("unexpected envelope: %+v", body)
+	}
+	if body.RequestID != "login-req-1" {
+		t.Fatalf("expected request_id login-req-1, got %q", body.RequestID)
+	}
+	if body.Fields["username"] == "" || body.Fields["password"] == "" {
+		t.Fatalf("expected username and password field errors, got %v", body.Fields)
+	}
 }
 
 func TestHealthz(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	a := New(Config{}, logger)
+	a := newTestApp(t, Config{}, logger)
 
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	rec := httptest.NewRecorder()
@@ -76,7 +222,7 @@ var uuidV4Pattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[8
 
 func TestNotFoundEnvelope(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	a := New(Config{}, logger)
+	a := newTestApp(t, Config{}, logger)
 
 	req := httptest.NewRequest(http.MethodGet, "/does-not-exist", nil)
 	req.Header.Set(requestid.Header, "req-404")
@@ -120,7 +266,7 @@ func TestNotFoundEnvelope(t *testing.T) {
 
 func TestMethodNotAllowedEnvelope(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	a := New(Config{}, logger)
+	a := newTestApp(t, Config{}, logger)
 
 	req := httptest.NewRequest(http.MethodPost, "/healthz", nil)
 	rec := httptest.NewRecorder()
@@ -153,7 +299,7 @@ func TestMethodNotAllowedEnvelope(t *testing.T) {
 
 func TestInvalidRequestIDIsReplaced(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	a := New(Config{}, logger)
+	a := newTestApp(t, Config{}, logger)
 
 	req := httptest.NewRequest(http.MethodGet, "/does-not-exist", nil)
 	req.Header.Set(requestid.Header, "bad id!")
@@ -178,7 +324,7 @@ func TestInvalidRequestIDIsReplaced(t *testing.T) {
 
 func TestHealthzPropagatesRequestID(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	a := New(Config{}, logger)
+	a := newTestApp(t, Config{}, logger)
 
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	req.Header.Set(requestid.Header, "health-req-1")
@@ -205,7 +351,7 @@ func TestHealthzPropagatesRequestID(t *testing.T) {
 func TestRequestLogIncludesRequestID(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))
-	a := New(Config{}, logger)
+	a := newTestApp(t, Config{}, logger)
 
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	req.Header.Set(requestid.Header, "log-req-1")
