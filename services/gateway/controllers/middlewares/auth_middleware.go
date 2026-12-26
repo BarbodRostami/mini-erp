@@ -1,4 +1,4 @@
-// Package middlewares provides HTTP middlewares for the gateway.
+// Package middlewares میان‌افزارهای HTTP سرویس gateway را فراهم می‌کند.
 package middlewares
 
 import (
@@ -23,7 +23,8 @@ const (
 	sessionIDContextKey contextKey = "auth.session_id"
 )
 
-// UserFromContext returns the authenticated user stored by AuthMiddleware.
+// UserFromContext کاربر احراز هویت‌شده‌ای را که AuthMiddleware در context قرار
+// داده برمی‌گرداند.
 func UserFromContext(ctx context.Context) (authstore.User, bool) {
 	if ctx == nil {
 		return authstore.User{}, false
@@ -32,8 +33,8 @@ func UserFromContext(ctx context.Context) (authstore.User, bool) {
 	return user, ok
 }
 
-// SessionIDFromContext returns the authenticated session ID stored by
-// AuthMiddleware.
+// SessionIDFromContext شناسه نشست احراز هویت‌شده‌ای را که AuthMiddleware در
+// context قرار داده برمی‌گرداند.
 func SessionIDFromContext(ctx context.Context) (uuid.UUID, bool) {
 	if ctx == nil {
 		return uuid.Nil, false
@@ -42,13 +43,13 @@ func SessionIDFromContext(ctx context.Context) (uuid.UUID, bool) {
 	return id, ok
 }
 
-// AuthMiddleware authenticates requests carrying an
-// "Authorization: Bearer <token>" header. It verifies the access token with
-// publicKey, loads the session referenced by sid and checks that the session
-// belongs to the same user, is not revoked and has not expired, then loads the
-// user and checks that it exists and is active. On success the user and session
-// ID are stored in the request context. Authentication failures respond with a
-// 401 xerror envelope; unexpected store errors respond with 500.
+// AuthMiddleware درخواست‌هایی را که هدر "Authorization: Bearer <token>" دارند
+// احراز هویت می‌کند. توکن دسترسی را با publicKey اعتبارسنجی می‌کند، نشست
+// ارجاع‌شده با sid را از store می‌خواند و بررسی می‌کند که نشست متعلق به همان
+// کاربر باشد، باطل نشده باشد و منقضی نشده باشد؛ سپس کاربر را می‌خواند و بررسی
+// می‌کند که وجود داشته باشد و فعال باشد. در صورت موفقیت، کاربر و شناسه نشست در
+// context درخواست قرار می‌گیرند. خطاهای احراز هویت پاسخ 401 با پاکت xerror
+// می‌دهند و خطاهای غیرمنتظره store پاسخ 500.
 func AuthMiddleware(store authstore.Store, publicKey ed25519.PublicKey) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

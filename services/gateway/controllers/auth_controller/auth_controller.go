@@ -111,8 +111,8 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-// Me handles GET /v1/me. It returns the authenticated user from the request
-// context populated by middlewares.AuthMiddleware.
+// Me درخواست GET /v1/me را مدیریت می‌کند. کاربر احراز هویت‌شده را از context
+// درخواست که توسط middlewares.AuthMiddleware پر شده برمی‌گرداند.
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 	user, ok := middlewares.UserFromContext(r.Context())
 	if !ok {
