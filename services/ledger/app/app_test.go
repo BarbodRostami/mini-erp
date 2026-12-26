@@ -8,10 +8,46 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+
+	ledgerv1 "github.com/BarbodRostami/minierp/gen/go/ledger/v1"
+	"github.com/BarbodRostami/minierp/services/ledger/pkg/ledger"
 )
+
+type stubService struct{}
+
+func (stubService) CreateAccount(_ context.Context, input ledger.CreateAccountInput, _ string) (ledger.Account, error) {
+	return ledger.Account{
+		ID:        uuid.MustParse("11111111-1111-1111-1111-111111111111"),
+		Code:      input.Code,
+		Name:      input.Name,
+		Type:      input.Type,
+		IsActive:  true,
+		CreatedAt: time.Unix(1700000000, 0).UTC(),
+		UpdatedAt: time.Unix(1700000000, 0).UTC(),
+	}, nil
+}
+
+func (stubService) GetAccount(_ context.Context, id string) (ledger.Account, error) {
+	return ledger.Account{ID: uuid.MustParse(id), Code: "1000", Name: "Cash", Type: ledger.AccountTypeAsset, IsActive: true}, nil
+}
+
+func (stubService) ListAccounts(context.Context, ledger.ListAccountsInput) ([]ledger.Account, error) {
+	return []ledger.Account{{
+		ID:       uuid.MustParse("11111111-1111-1111-1111-111111111111"),
+		Code:     "1000",
+		Name:     "Cash",
+		Type:     ledger.AccountTypeAsset,
+		IsActive: true,
+	}}, nil
+}
+
+func (stubService) DeactivateAccount(_ context.Context, id, _ string) (ledger.Account, error) {
+	return ledger.Account{ID: uuid.MustParse(id), Code: "1000", Name: "Cash", Type: ledger.AccountTypeAsset, IsActive: false}, nil
+}
 
 func TestLoadConfig(t *testing.T) {
 	t.Setenv(GRPCAddrEnv, "")
@@ -43,6 +79,13 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
+func TestNewNilService(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if app, err := New(Config{}, nil, logger); err == nil || app != nil {
+		t.Fatalf("New(nil service) = %v, %v; want nil, error", app, err)
+	}
+}
+
 func TestHealthAndGracefulShutdown(t *testing.T) {
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -50,7 +93,10 @@ func TestHealthAndGracefulShutdown(t *testing.T) {
 	}
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	a := New(Config{}, logger)
+	a, err := New(Config{}, stubService{}, logger)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
@@ -79,6 +125,16 @@ func TestHealthAndGracefulShutdown(t *testing.T) {
 	if resp.GetStatus() != healthpb.HealthCheckResponse_SERVING {
 		cancel()
 		t.Fatalf("expected SERVING, got %s", resp.GetStatus())
+	}
+
+	accounts, err := ledgerv1.NewLedgerServiceClient(conn).ListAccounts(checkCtx, &ledgerv1.ListAccountsRequest{})
+	if err != nil {
+		cancel()
+		t.Fatalf("ListAccounts over gRPC: %v", err)
+	}
+	if len(accounts.GetAccounts()) != 1 || accounts.GetAccounts()[0].GetCode() != "1000" {
+		cancel()
+		t.Fatalf("unexpected ListAccounts response: %+v", accounts.GetAccounts())
 	}
 
 	cancel()

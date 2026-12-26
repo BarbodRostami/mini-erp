@@ -13,6 +13,10 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection"
+
+	ledgerv1 "github.com/BarbodRostami/minierp/gen/go/ledger/v1"
+	"github.com/BarbodRostami/minierp/services/ledger/api/ledgerapi"
+	"github.com/BarbodRostami/minierp/services/ledger/pkg/ledger"
 )
 
 const (
@@ -63,13 +67,16 @@ type App struct {
 	logger *slog.Logger
 }
 
-// New یک App برای ledger با پیکربندی و logger داده‌شده می‌سازد.
-func New(cfg Config, logger *slog.Logger) *App {
+// New یک App برای ledger با پیکربندی، سرویس دامنه و logger داده‌شده می‌سازد.
+func New(cfg Config, service ledger.Service, logger *slog.Logger) (*App, error) {
 	if cfg.GRPCAddr == "" {
 		cfg.GRPCAddr = DefaultGRPCAddr
 	}
 	if logger == nil {
 		logger = slog.Default()
+	}
+	if service == nil {
+		return nil, errors.New("app: nil ledger service")
 	}
 
 	srv := grpc.NewServer()
@@ -78,12 +85,13 @@ func New(cfg Config, logger *slog.Logger) *App {
 	healthSrv.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(srv, healthSrv)
 	reflection.Register(srv)
+	ledgerv1.RegisterLedgerServiceServer(srv, ledgerapi.New(service))
 
 	return &App{
 		addr:   cfg.GRPCAddr,
 		server: srv,
 		logger: logger,
-	}
+	}, nil
 }
 
 // Run تا زمان لغو ctx به gRPC سرویس می‌دهد و سپس به‌صورت graceful خاموش می‌شود.

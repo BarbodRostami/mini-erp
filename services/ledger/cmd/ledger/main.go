@@ -9,6 +9,8 @@ import (
 
 	"github.com/BarbodRostami/minierp/services/ledger/app"
 	"github.com/BarbodRostami/minierp/services/ledger/pkg/db"
+	"github.com/BarbodRostami/minierp/services/ledger/pkg/ledger"
+	"github.com/BarbodRostami/minierp/services/ledger/pkg/ledgerstore"
 )
 
 func main() {
@@ -25,7 +27,22 @@ func main() {
 	}
 	defer pool.Close()
 
-	if err := app.New(cfg, logger).Run(ctx); err != nil {
+	store, err := ledgerstore.New(pool)
+	if err != nil {
+		logger.Error("ledger failed to initialize store", "error", err)
+		os.Exit(1)
+	}
+	service, err := ledger.NewService(store, cfg.BaseCurrency)
+	if err != nil {
+		logger.Error("ledger failed to initialize service", "error", err)
+		os.Exit(1)
+	}
+	server, err := app.New(cfg, service, logger)
+	if err != nil {
+		logger.Error("ledger failed to initialize app", "error", err)
+		os.Exit(1)
+	}
+	if err := server.Run(ctx); err != nil {
 		logger.Error("ledger stopped with error", "error", err)
 		os.Exit(1)
 	}
