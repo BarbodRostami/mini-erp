@@ -17,6 +17,17 @@ const (
 	CodeMethodNotAllowed       Code = "METHOD_NOT_ALLOWED"
 	CodeConflict               Code = "CONFLICT"
 	CodeInternal               Code = "INTERNAL_ERROR"
+
+	CodeAccountCodeExists      Code = "ACCOUNT_CODE_EXISTS"
+	CodeAccountNotFound        Code = "ACCOUNT_NOT_FOUND"
+	CodeAccountInactive        Code = "ACCOUNT_INACTIVE"
+	CodePeriodLocked           Code = "PERIOD_LOCKED"
+	CodeUnbalancedJournal      Code = "UNBALANCED_JOURNAL"
+	CodeJournalAlreadyReversed Code = "JOURNAL_ALREADY_REVERSED"
+	CodeCannotReverseReversal  Code = "CANNOT_REVERSE_REVERSAL"
+	CodeInvalidCurrency        Code = "INVALID_CURRENCY"
+	CodeIdempotencyKeyConflict Code = "IDEMPOTENCY_KEY_CONFLICT"
+	CodeServiceUnavailable     Code = "SERVICE_UNAVAILABLE"
 )
 
 var statusByCode = map[Code]int{
@@ -29,6 +40,16 @@ var statusByCode = map[Code]int{
 	CodeMethodNotAllowed:       http.StatusMethodNotAllowed,
 	CodeConflict:               http.StatusConflict,
 	CodeInternal:               http.StatusInternalServerError,
+	CodeAccountCodeExists:      http.StatusConflict,
+	CodeAccountNotFound:        http.StatusNotFound,
+	CodeAccountInactive:        http.StatusConflict,
+	CodePeriodLocked:           http.StatusConflict,
+	CodeUnbalancedJournal:      http.StatusBadRequest,
+	CodeJournalAlreadyReversed: http.StatusConflict,
+	CodeCannotReverseReversal:  http.StatusConflict,
+	CodeInvalidCurrency:        http.StatusBadRequest,
+	CodeIdempotencyKeyConflict: http.StatusConflict,
+	CodeServiceUnavailable:     http.StatusServiceUnavailable,
 }
 
 // Status وضعیت HTTP مرتبط با کد را برمی‌گرداند. کدهای ناشناخته به

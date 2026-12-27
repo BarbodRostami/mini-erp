@@ -144,6 +144,9 @@ func TestCatalogBasics(t *testing.T) {
 	codes := []Code{
 		CodeBadRequest, CodeValidation, CodeInvalidCurrentPassword, CodeUnauthorized, CodeForbidden,
 		CodeNotFound, CodeMethodNotAllowed, CodeConflict, CodeInternal,
+		CodeAccountCodeExists, CodeAccountNotFound, CodeAccountInactive, CodePeriodLocked,
+		CodeUnbalancedJournal, CodeJournalAlreadyReversed, CodeCannotReverseReversal,
+		CodeInvalidCurrency, CodeIdempotencyKeyConflict, CodeServiceUnavailable,
 	}
 	for _, code := range codes {
 		if Message(code) == "" || Message(code) == defaultMessage {

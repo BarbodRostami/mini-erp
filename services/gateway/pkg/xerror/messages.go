@@ -11,6 +11,16 @@ var codeMessages = map[Code]string{
 	CodeMethodNotAllowed:       "متد درخواست برای این مسیر مجاز نیست.",
 	CodeConflict:               "این مورد از قبل وجود دارد.",
 	CodeInternal:               "خطای داخلی سرور رخ داد.",
+	CodeAccountCodeExists:      "حسابی با این کد از قبل وجود دارد.",
+	CodeAccountNotFound:        "حساب مورد نظر یافت نشد.",
+	CodeAccountInactive:        "استفاده از حساب غیرفعال مجاز نیست.",
+	CodePeriodLocked:           "دوره مالی قفل شده است.",
+	CodeUnbalancedJournal:      "جمع بدهکار و بستانکار سند برابر نیست.",
+	CodeJournalAlreadyReversed: "این سند قبلاً برگشت خورده است.",
+	CodeCannotReverseReversal:  "امکان برگشت سند برگشتی وجود ندارد.",
+	CodeInvalidCurrency:        "ارز سند با ارز پایه هم‌خوانی ندارد.",
+	CodeIdempotencyKeyConflict: "کلید یکتایی درخواست قبلاً برای سند دیگری استفاده شده است.",
+	CodeServiceUnavailable:     "سرویس حسابداری در حال حاضر در دسترس نیست.",
 }
 
 const defaultMessage = "خطای ناشناخته رخ داد."
