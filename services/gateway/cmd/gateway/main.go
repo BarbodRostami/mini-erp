@@ -11,6 +11,7 @@ import (
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/auth"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/authstore"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/db"
+	"github.com/BarbodRostami/minierp/services/gateway/pkg/ledgerclient"
 )
 
 func main() {
@@ -51,13 +52,30 @@ func main() {
 		os.Exit(1)
 	}
 
-	gateway, err := app.New(cfg, store, signer, logger)
+	ledgerClient, err := ledgerclient.New(cfg.LedgerGRPCAddr, cfg.LedgerRPCTimeout, logger)
 	if err != nil {
+		logger.Error("gateway failed to configure ledger client", "error", err)
+		os.Exit(1)
+	}
+
+	gateway, err := app.New(cfg, store, signer, ledgerClient, logger)
+	if err != nil {
+		if closeErr := ledgerClient.Close(); closeErr != nil {
+			logger.Error("gateway failed to close ledger client", "error", closeErr)
+		}
 		logger.Error("gateway failed to initialize", "error", err)
 		os.Exit(1)
 	}
-	if err := gateway.Run(ctx); err != nil {
-		logger.Error("gateway stopped with error", "error", err)
+
+	runErr := gateway.Run(ctx)
+	if closeErr := ledgerClient.Close(); closeErr != nil {
+		logger.Error("gateway failed to close ledger client", "error", closeErr)
+		if runErr == nil {
+			runErr = closeErr
+		}
+	}
+	if runErr != nil {
+		logger.Error("gateway stopped with error", "error", runErr)
 		os.Exit(1)
 	}
 }

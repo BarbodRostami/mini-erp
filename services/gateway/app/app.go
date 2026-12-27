@@ -13,11 +13,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	accountcontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/account_controller"
 	authcontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/auth_controller"
 	"github.com/BarbodRostami/minierp/services/gateway/controllers/middlewares"
 	usercontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/user_controller"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/auth"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/authstore"
+	"github.com/BarbodRostami/minierp/services/gateway/pkg/ledgerclient"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/requestid"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/xerror"
 )
@@ -154,7 +156,7 @@ type App struct {
 }
 
 // New یک App برای gateway با پیکربندی، وابستگی‌ها و logger داده‌شده می‌سازد.
-func New(cfg Config, store authstore.Store, signer *auth.Signer, logger *slog.Logger) (*App, error) {
+func New(cfg Config, store authstore.Store, signer *auth.Signer, ledger ledgerclient.API, logger *slog.Logger) (*App, error) {
 	if cfg.HTTPAddr == "" {
 		cfg.HTTPAddr = DefaultHTTPAddr
 	}
@@ -170,6 +172,9 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, logger *slog.Lo
 	if signer == nil {
 		return nil, errors.New("app: nil auth signer")
 	}
+	if ledger == nil {
+		return nil, errors.New("app: nil ledger client")
+	}
 
 	authService, err := auth.NewService(store, signer, cfg.RefreshTokenTTL)
 	if err != nil {
@@ -177,6 +182,7 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, logger *slog.Lo
 	}
 	authHandler := authcontroller.New(authService)
 	userHandler := usercontroller.New(store)
+	accountHandler := accountcontroller.New(ledger)
 
 	r := chi.NewRouter()
 	r.Use(requestid.Middleware)
@@ -205,6 +211,15 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, logger *slog.Lo
 	r.With(adminOnly...).Get("/v1/users", userHandler.List)
 	r.With(adminOnly...).Post("/v1/users", userHandler.Create)
 	r.With(adminOnly...).Patch("/v1/users/{id}", userHandler.Update)
+
+	accountMutators := []func(http.Handler) http.Handler{
+		authMiddleware,
+		middlewares.RequireRole(authstore.RoleAdmin, authstore.RoleAccountant),
+	}
+	r.With(authMiddleware).Get("/v1/accounts", accountHandler.List)
+	r.With(authMiddleware).Get("/v1/accounts/{id}", accountHandler.Get)
+	r.With(accountMutators...).Post("/v1/accounts", accountHandler.Create)
+	r.With(accountMutators...).Post("/v1/accounts/{id}/deactivate", accountHandler.Deactivate)
 
 	return &App{
 		router: r,
