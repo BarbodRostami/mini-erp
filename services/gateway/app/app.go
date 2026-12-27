@@ -17,6 +17,7 @@ import (
 	authcontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/auth_controller"
 	journalcontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/journal_controller"
 	"github.com/BarbodRostami/minierp/services/gateway/controllers/middlewares"
+	periodcontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/period_controller"
 	usercontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/user_controller"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/auth"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/authstore"
@@ -185,6 +186,7 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, ledger ledgercl
 	userHandler := usercontroller.New(store)
 	accountHandler := accountcontroller.New(ledger)
 	journalHandler := journalcontroller.New(ledger)
+	periodHandler := periodcontroller.New(ledger)
 
 	r := chi.NewRouter()
 	r.Use(requestid.Middleware)
@@ -226,6 +228,10 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, ledger ledgercl
 	r.With(authMiddleware).Get("/v1/journals", journalHandler.List)
 	r.With(authMiddleware).Get("/v1/journals/{id}", journalHandler.Get)
 	r.With(ledgerMutators...).Post("/v1/journals", journalHandler.Create)
+	r.With(ledgerMutators...).Post("/v1/journals/{id}/reverse", journalHandler.Reverse)
+
+	r.With(adminOnly...).Post("/v1/period-locks", periodHandler.Lock)
+	r.With(authMiddleware).Get("/v1/period-locks", periodHandler.List)
 
 	return &App{
 		router: r,
