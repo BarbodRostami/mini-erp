@@ -15,6 +15,7 @@ import (
 
 	accountcontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/account_controller"
 	authcontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/auth_controller"
+	journalcontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/journal_controller"
 	"github.com/BarbodRostami/minierp/services/gateway/controllers/middlewares"
 	usercontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/user_controller"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/auth"
@@ -183,6 +184,7 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, ledger ledgercl
 	authHandler := authcontroller.New(authService)
 	userHandler := usercontroller.New(store)
 	accountHandler := accountcontroller.New(ledger)
+	journalHandler := journalcontroller.New(ledger)
 
 	r := chi.NewRouter()
 	r.Use(requestid.Middleware)
@@ -212,14 +214,18 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, ledger ledgercl
 	r.With(adminOnly...).Post("/v1/users", userHandler.Create)
 	r.With(adminOnly...).Patch("/v1/users/{id}", userHandler.Update)
 
-	accountMutators := []func(http.Handler) http.Handler{
+	ledgerMutators := []func(http.Handler) http.Handler{
 		authMiddleware,
 		middlewares.RequireRole(authstore.RoleAdmin, authstore.RoleAccountant),
 	}
 	r.With(authMiddleware).Get("/v1/accounts", accountHandler.List)
 	r.With(authMiddleware).Get("/v1/accounts/{id}", accountHandler.Get)
-	r.With(accountMutators...).Post("/v1/accounts", accountHandler.Create)
-	r.With(accountMutators...).Post("/v1/accounts/{id}/deactivate", accountHandler.Deactivate)
+	r.With(ledgerMutators...).Post("/v1/accounts", accountHandler.Create)
+	r.With(ledgerMutators...).Post("/v1/accounts/{id}/deactivate", accountHandler.Deactivate)
+
+	r.With(authMiddleware).Get("/v1/journals", journalHandler.List)
+	r.With(authMiddleware).Get("/v1/journals/{id}", journalHandler.Get)
+	r.With(ledgerMutators...).Post("/v1/journals", journalHandler.Create)
 
 	return &App{
 		router: r,
