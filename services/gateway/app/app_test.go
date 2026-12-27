@@ -225,6 +225,8 @@ func TestLoadConfig(t *testing.T) {
 		AdminUsernameEnv,
 		AdminPasswordEnv,
 		AdminDisplayNameEnv,
+		LedgerGRPCAddrEnv,
+		LedgerRPCTimeoutEnv,
 	} {
 		t.Setenv(name, "")
 	}
@@ -257,13 +259,20 @@ func TestLoadConfig(t *testing.T) {
 	if cfg.AdminDisplayName != DefaultAdminDisplayName || DefaultAdminDisplayName != "Administrator" {
 		t.Fatalf("expected default admin display name Administrator, got %q", cfg.AdminDisplayName)
 	}
+	if cfg.LedgerGRPCAddr != DefaultLedgerGRPCAddr || DefaultLedgerGRPCAddr != "localhost:18081" {
+		t.Fatalf("expected default ledger addr localhost:18081, got %q", cfg.LedgerGRPCAddr)
+	}
+	if cfg.LedgerRPCTimeout != DefaultLedgerRPCTimeout || DefaultLedgerRPCTimeout != 5*time.Second {
+		t.Fatalf("expected default ledger rpc timeout 5s, got %v", cfg.LedgerRPCTimeout)
+	}
 
 	const (
-		dsn      = "postgres://minierp:minierp_dev_password@localhost:5432/minierp?sslmode=disable"
-		jwtKey   = "c2VlZC1zZWVkLXNlZWQtc2VlZC1zZWVkLXNlZWQtc2VlZA"
-		username = "root"
-		password = "s3cret-pass"
-		display  = "Root User"
+		dsn        = "postgres://minierp:minierp_dev_password@localhost:5432/minierp?sslmode=disable"
+		jwtKey     = "c2VlZC1zZWVkLXNlZWQtc2VlZC1zZWVkLXNlZWQtc2VlZA"
+		username   = "root"
+		password   = "s3cret-pass"
+		display    = "Root User"
+		ledgerAddr = "ledger:18081"
 	)
 	t.Setenv(HTTPAddrEnv, "127.0.0.1:19090")
 	t.Setenv(DatabaseURLEnv, dsn)
@@ -273,6 +282,8 @@ func TestLoadConfig(t *testing.T) {
 	t.Setenv(AdminUsernameEnv, username)
 	t.Setenv(AdminPasswordEnv, password)
 	t.Setenv(AdminDisplayNameEnv, display)
+	t.Setenv(LedgerGRPCAddrEnv, ledgerAddr)
+	t.Setenv(LedgerRPCTimeoutEnv, "2s")
 
 	cfg, err = LoadConfig()
 	if err != nil {
@@ -296,9 +307,16 @@ func TestLoadConfig(t *testing.T) {
 	if cfg.AdminUsername != username || cfg.AdminPassword != password || cfg.AdminDisplayName != display {
 		t.Fatalf("unexpected admin config: %+v", cfg)
 	}
+	if cfg.LedgerGRPCAddr != ledgerAddr {
+		t.Fatalf("expected env ledger addr %q, got %q", ledgerAddr, cfg.LedgerGRPCAddr)
+	}
+	if cfg.LedgerRPCTimeout != 2*time.Second {
+		t.Fatalf("expected 2s ledger rpc timeout, got %v", cfg.LedgerRPCTimeout)
+	}
 }
 
 func TestLoadConfigRejectsInvalidDurations(t *testing.T) {
+	t.Setenv(LedgerRPCTimeoutEnv, "")
 	t.Setenv(RefreshTokenTTLEnv, "")
 	t.Setenv(AccessTokenTTLEnv, "not-a-duration")
 	if _, err := LoadConfig(); err == nil {
@@ -309,6 +327,22 @@ func TestLoadConfigRejectsInvalidDurations(t *testing.T) {
 	t.Setenv(RefreshTokenTTLEnv, "0s")
 	if _, err := LoadConfig(); err == nil {
 		t.Fatal("expected error for non-positive refresh token ttl")
+	}
+
+	t.Setenv(RefreshTokenTTLEnv, "")
+	t.Setenv(LedgerRPCTimeoutEnv, "not-a-duration")
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("expected error for invalid ledger rpc timeout")
+	}
+
+	t.Setenv(LedgerRPCTimeoutEnv, "0s")
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("expected error for zero ledger rpc timeout")
+	}
+
+	t.Setenv(LedgerRPCTimeoutEnv, "-1s")
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("expected error for negative ledger rpc timeout")
 	}
 }
 
