@@ -29,6 +29,10 @@ const (
 	HTTPAddrEnv = "GATEWAY_HTTP_ADDR"
 	// DatabaseURLEnv آدرس اتصال PostgreSQL سرویس gateway را نگه می‌دارد.
 	DatabaseURLEnv = "DATABASE_URL"
+	// LedgerGRPCAddrEnv آدرس اتصال gRPC به سرویس ledger را بازنویسی می‌کند.
+	LedgerGRPCAddrEnv = "LEDGER_GRPC_ADDR"
+	// LedgerRPCTimeoutEnv مهلت هر فراخوانی gRPC به سرویس ledger را بازنویسی می‌کند.
+	LedgerRPCTimeoutEnv = "LEDGER_RPC_TIMEOUT"
 	// JWTPrivateKeyEnv یک seed اختیاری ۳۲ بایتی Ed25519 با کدگذاری base64 را نگه می‌دارد.
 	JWTPrivateKeyEnv = "GATEWAY_JWT_PRIVATE_KEY"
 	// AccessTokenTTLEnv عمر توکن دسترسی را بازنویسی می‌کند.
@@ -52,6 +56,10 @@ const (
 	DefaultAdminPassword = "admin123"
 	// DefaultAdminDisplayName وقتی GATEWAY_ADMIN_DISPLAY_NAME تنظیم نشده باشد استفاده می‌شود.
 	DefaultAdminDisplayName = "Administrator"
+	// DefaultLedgerGRPCAddr وقتی LEDGER_GRPC_ADDR تنظیم نشده یا خالی باشد استفاده می‌شود.
+	DefaultLedgerGRPCAddr = "localhost:18081"
+	// DefaultLedgerRPCTimeout وقتی LEDGER_RPC_TIMEOUT تنظیم نشده یا خالی باشد استفاده می‌شود.
+	DefaultLedgerRPCTimeout = 5 * time.Second
 
 	shutdownTimeout   = 5 * time.Second
 	readHeaderTimeout = 5 * time.Second
@@ -67,6 +75,8 @@ type Config struct {
 	AdminUsername    string
 	AdminPassword    string
 	AdminDisplayName string
+	LedgerGRPCAddr   string
+	LedgerRPCTimeout time.Duration
 }
 
 // LoadConfig پیکربندی gateway را از متغیرهای محیطی می‌خواند.
@@ -83,6 +93,15 @@ func LoadConfig() (Config, error) {
 	refreshTTL, err := durationEnv(RefreshTokenTTLEnv, DefaultRefreshTokenTTL)
 	if err != nil {
 		return Config{}, err
+	}
+	ledgerRPCTimeout, err := durationEnv(LedgerRPCTimeoutEnv, DefaultLedgerRPCTimeout)
+	if err != nil {
+		return Config{}, err
+	}
+
+	ledgerAddr := os.Getenv(LedgerGRPCAddrEnv)
+	if ledgerAddr == "" {
+		ledgerAddr = DefaultLedgerGRPCAddr
 	}
 
 	adminUsername := os.Getenv(AdminUsernameEnv)
@@ -107,6 +126,8 @@ func LoadConfig() (Config, error) {
 		AdminUsername:    adminUsername,
 		AdminPassword:    adminPassword,
 		AdminDisplayName: adminDisplayName,
+		LedgerGRPCAddr:   ledgerAddr,
+		LedgerRPCTimeout: ledgerRPCTimeout,
 	}, nil
 }
 
