@@ -59,6 +59,11 @@ type fakeLedger struct {
 	postCalls  []*ledgerv1.PostJournalRequest
 	postActors []string
 
+	reverseResp   *ledgerv1.ReverseJournalResponse
+	reverseErr    error
+	reverseCalls  []*ledgerv1.ReverseJournalRequest
+	reverseActors []string
+
 	getResp  *ledgerv1.GetJournalResponse
 	getErr   error
 	getCalls []*ledgerv1.GetJournalRequest
@@ -90,6 +95,20 @@ func (f *fakeLedger) PostJournal(ctx context.Context, req *ledgerv1.PostJournalR
 		return f.postResp, nil
 	}
 	return &ledgerv1.PostJournalResponse{Journal: sampleJournal(uuid.NewString())}, nil
+}
+
+func (f *fakeLedger) ReverseJournal(ctx context.Context, req *ledgerv1.ReverseJournalRequest) (*ledgerv1.ReverseJournalResponse, error) {
+	f.reverseCalls = append(f.reverseCalls, req)
+	f.reverseActors = append(f.reverseActors, outgoingActor(ctx))
+	if f.reverseErr != nil {
+		return nil, f.reverseErr
+	}
+	if f.reverseResp != nil {
+		return f.reverseResp, nil
+	}
+	journal := sampleJournal(uuid.NewString())
+	journal.ReversalOfId = req.GetJournalId()
+	return &ledgerv1.ReverseJournalResponse{Journal: journal}, nil
 }
 
 func (f *fakeLedger) GetJournal(_ context.Context, req *ledgerv1.GetJournalRequest) (*ledgerv1.GetJournalResponse, error) {
@@ -246,6 +265,7 @@ func newJournalFixture(t *testing.T) *journalFixture {
 	router.With(authMiddleware).Get("/v1/journals", h.List)
 	router.With(authMiddleware).Get("/v1/journals/{id}", h.Get)
 	router.With(mutators...).Post("/v1/journals", h.Create)
+	router.With(mutators...).Post("/v1/journals/{id}/reverse", h.Reverse)
 
 	return &journalFixture{
 		handler:         router,
@@ -901,6 +921,258 @@ func TestJournalRBAC(t *testing.T) {
 		rec = doJournalRequest(t, f.handler, http.MethodGet, "/v1/journals", "", f.viewerToken, "", "journal-viewer-list")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("viewer list status = %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+	})
+}
+
+const validReversePayload = `{"posting_date":"2026-03-15","description":"Reversing entry"}`
+
+func TestReverseJournalSuccessMapsRequestAndSendsActor(t *testing.T) {
+	f := newJournalFixture(t)
+	journalID := uuid.NewString()
+	journal := sampleJournal(uuid.NewString())
+	journal.ReversalOfId = journalID
+	journal.Description = "Reversing entry"
+	f.ledger.reverseResp = &ledgerv1.ReverseJournalResponse{Journal: journal, IdempotentReplay: false}
+
+	payload := `{
+		"posting_date": "  2026-03-15  ",
+		"description": "  Reversing entry  "
+	}`
+	rec := doJournalRequest(t, f.handler, http.MethodPost, "/v1/journals/"+journalID+"/reverse", payload, f.accountantToken, "  reverse-key-1  ", "journal-reverse-ok")
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+	decodePostJournalResponse(t, rec, journal, false)
+
+	if len(f.ledger.reverseCalls) != 1 {
+		t.Fatalf("reverse calls = %d, want 1", len(f.ledger.reverseCalls))
+	}
+	req := f.ledger.reverseCalls[0]
+	if req.GetJournalId() != journalID || req.GetPostingDate() != "2026-03-15" ||
+		req.GetDescription() != "Reversing entry" || req.GetIdempotencyKey() != "reverse-key-1" {
+		t.Fatalf("unexpected reverse request: %+v", req)
+	}
+	if len(f.ledger.reverseActors) != 1 || f.ledger.reverseActors[0] != f.accountant.ID.String() {
+		t.Fatalf("reverse actors = %v, want [%s]", f.ledger.reverseActors, f.accountant.ID)
+	}
+}
+
+func TestReverseJournalIdempotentReplayAndOptionalDescription(t *testing.T) {
+	f := newJournalFixture(t)
+	journalID := uuid.NewString()
+	journal := sampleJournal(uuid.NewString())
+	journal.ReversalOfId = journalID
+	journal.IdempotencyKey = "replay-key"
+	f.ledger.reverseResp = &ledgerv1.ReverseJournalResponse{Journal: journal, IdempotentReplay: true}
+
+	rec := doJournalRequest(t, f.handler, http.MethodPost, "/v1/journals/"+journalID+"/reverse", `{"posting_date":"2026-03-15"}`, f.adminToken, "  replay-key  ", "journal-reverse-replay")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+	decodePostJournalResponse(t, rec, journal, true)
+	if len(f.ledger.reverseCalls) != 1 || f.ledger.reverseCalls[0].GetIdempotencyKey() != "replay-key" {
+		t.Fatalf("unexpected reverse calls: %+v", f.ledger.reverseCalls)
+	}
+	if f.ledger.reverseCalls[0].GetDescription() != "" {
+		t.Fatalf("description = %q, want empty", f.ledger.reverseCalls[0].GetDescription())
+	}
+	if len(f.ledger.reverseActors) != 1 || f.ledger.reverseActors[0] != f.admin.ID.String() {
+		t.Fatalf("reverse actors = %v, want [%s]", f.ledger.reverseActors, f.admin.ID)
+	}
+}
+
+func TestReverseJournalValidation(t *testing.T) {
+	journalID := uuid.NewString()
+	longDesc := strings.Repeat("d", 513)
+	cases := []struct {
+		name       string
+		payload    string
+		wantFields []string
+	}{
+		{"missing posting date", `{}`, []string{"posting_date"}},
+		{"whitespace posting date", `{"posting_date":"   "}`, []string{"posting_date"}},
+		{"invalid calendar date", `{"posting_date":"2026-02-30"}`, []string{"posting_date"}},
+		{"invalid month", `{"posting_date":"2026-13-01"}`, []string{"posting_date"}},
+		{"reversed date format", `{"posting_date":"15-03-2026"}`, []string{"posting_date"}},
+		{"unpadded date", `{"posting_date":"2026-3-15"}`, []string{"posting_date"}},
+		{"datetime instead of date", `{"posting_date":"2026-03-15T00:00:00Z"}`, []string{"posting_date"}},
+		{"description too long", fmt.Sprintf(`{"posting_date":"2026-03-15","description":%q}`, longDesc), []string{"description"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newJournalFixture(t)
+			reqID := "reverse-validation-" + strings.ReplaceAll(tc.name, " ", "-")
+			rec := doJournalRequest(t, f.handler, http.MethodPost, "/v1/journals/"+journalID+"/reverse", tc.payload, f.adminToken, "", reqID)
+
+			env := assertJournalError(t, rec, http.StatusBadRequest, xerror.CodeValidation, reqID)
+			for _, field := range tc.wantFields {
+				if env.Fields[field] == "" {
+					t.Fatalf("expected field error for %q, got %v", field, env.Fields)
+				}
+			}
+			if len(f.ledger.reverseCalls) != 0 || len(f.ledger.reverseActors) != 0 {
+				t.Fatalf("ledger unexpectedly called: calls=%d actors=%v", len(f.ledger.reverseCalls), f.ledger.reverseActors)
+			}
+		})
+	}
+
+	t.Run("description at max length accepted", func(t *testing.T) {
+		f := newJournalFixture(t)
+		desc := strings.Repeat("d", 512)
+		payload := fmt.Sprintf(`{"posting_date":"2026-03-15","description":%q}`, desc)
+		rec := doJournalRequest(t, f.handler, http.MethodPost, "/v1/journals/"+journalID+"/reverse", payload, f.adminToken, "", "reverse-max-desc")
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
+		}
+		if len(f.ledger.reverseCalls) != 1 || f.ledger.reverseCalls[0].GetDescription() != desc {
+			t.Fatalf("unexpected reverse calls: %+v", f.ledger.reverseCalls)
+		}
+	})
+
+	invalidIDs := []string{"not-a-uuid", "123", "00000000-0000-0000-0000-000000000000", "550e8400-e29b-41d4-a716-44665544000"}
+	for _, id := range invalidIDs {
+		t.Run("invalid id "+id, func(t *testing.T) {
+			f := newJournalFixture(t)
+			rec := doJournalRequest(t, f.handler, http.MethodPost, "/v1/journals/"+id+"/reverse", validReversePayload, f.adminToken, "", "reverse-invalid-id")
+			env := assertJournalError(t, rec, http.StatusBadRequest, xerror.CodeBadRequest, "reverse-invalid-id")
+			if len(env.Fields) != 0 {
+				t.Fatalf("expected no fields, got %v", env.Fields)
+			}
+			if len(f.ledger.reverseCalls) != 0 {
+				t.Fatalf("ledger unexpectedly called %d times", len(f.ledger.reverseCalls))
+			}
+		})
+	}
+
+	t.Run("malformed JSON", func(t *testing.T) {
+		f := newJournalFixture(t)
+		rec := doJournalRequest(t, f.handler, http.MethodPost, "/v1/journals/"+journalID+"/reverse", `{"posting_date":`, f.adminToken, "", "reverse-bad-json")
+		env := assertJournalError(t, rec, http.StatusBadRequest, xerror.CodeBadRequest, "reverse-bad-json")
+		if len(env.Fields) != 0 {
+			t.Fatalf("expected no fields, got %v", env.Fields)
+		}
+		if len(f.ledger.reverseCalls) != 0 {
+			t.Fatalf("ledger unexpectedly called %d times", len(f.ledger.reverseCalls))
+		}
+	})
+
+	t.Run("idempotency key at max length accepted", func(t *testing.T) {
+		f := newJournalFixture(t)
+		key := strings.Repeat("k", 128)
+		rec := doJournalRequest(t, f.handler, http.MethodPost, "/v1/journals/"+journalID+"/reverse", validReversePayload, f.adminToken, key, "reverse-max-idem")
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
+		}
+		if len(f.ledger.reverseCalls) != 1 || f.ledger.reverseCalls[0].GetIdempotencyKey() != key {
+			t.Fatalf("unexpected reverse calls: %+v", f.ledger.reverseCalls)
+		}
+	})
+
+	t.Run("idempotency key too long", func(t *testing.T) {
+		f := newJournalFixture(t)
+		rec := doJournalRequest(t, f.handler, http.MethodPost, "/v1/journals/"+journalID+"/reverse", validReversePayload, f.adminToken, strings.Repeat("k", 129), "reverse-idem-too-long")
+		env := assertJournalError(t, rec, http.StatusBadRequest, xerror.CodeBadRequest, "reverse-idem-too-long")
+		if len(env.Fields) != 0 {
+			t.Fatalf("expected no fields, got %v", env.Fields)
+		}
+		if len(f.ledger.reverseCalls) != 0 {
+			t.Fatalf("ledger unexpectedly called %d times", len(f.ledger.reverseCalls))
+		}
+	})
+}
+
+func TestReverseJournalLedgerErrors(t *testing.T) {
+	cases := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantCode   xerror.Code
+		rawSecret  string
+	}{
+		{
+			name:       "journal already reversed maps to 409",
+			err:        ledgerDomainError(codes.FailedPrecondition, "JOURNAL_ALREADY_REVERSED", "raw-already-reversed-secret"),
+			wantStatus: http.StatusConflict,
+			wantCode:   xerror.CodeJournalAlreadyReversed,
+			rawSecret:  "raw-already-reversed-secret",
+		},
+		{
+			name:       "cannot reverse reversal maps to 409",
+			err:        ledgerDomainError(codes.FailedPrecondition, "CANNOT_REVERSE_REVERSAL", "raw-cannot-reverse-secret"),
+			wantStatus: http.StatusConflict,
+			wantCode:   xerror.CodeCannotReverseReversal,
+			rawSecret:  "raw-cannot-reverse-secret",
+		},
+		{
+			name:       "period locked maps to 409",
+			err:        ledgerDomainError(codes.FailedPrecondition, "PERIOD_LOCKED", "raw-period-secret"),
+			wantStatus: http.StatusConflict,
+			wantCode:   xerror.CodePeriodLocked,
+			rawSecret:  "raw-period-secret",
+		},
+		{
+			name:       "idempotency conflict maps to 409",
+			err:        ledgerDomainError(codes.AlreadyExists, "IDEMPOTENCY_KEY_CONFLICT", "raw-idem-secret"),
+			wantStatus: http.StatusConflict,
+			wantCode:   xerror.CodeIdempotencyKeyConflict,
+			rawSecret:  "raw-idem-secret",
+		},
+		{
+			name:       "not found maps to 404",
+			err:        ledgerDomainError(codes.NotFound, "NOT_FOUND", "raw-missing-secret"),
+			wantStatus: http.StatusNotFound,
+			wantCode:   xerror.CodeNotFound,
+			rawSecret:  "raw-missing-secret",
+		},
+		{
+			name:       "unavailable maps to 503",
+			err:        status.Error(codes.Unavailable, "raw-unavailable-secret"),
+			wantStatus: http.StatusServiceUnavailable,
+			wantCode:   xerror.CodeServiceUnavailable,
+			rawSecret:  "raw-unavailable-secret",
+		},
+		{
+			name:       "unknown maps to internal",
+			err:        status.Error(codes.Internal, "raw-internal-secret"),
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   xerror.CodeInternal,
+			rawSecret:  "raw-internal-secret",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newJournalFixture(t)
+			f.ledger.reverseErr = tc.err
+			rec := doJournalRequest(t, f.handler, http.MethodPost, "/v1/journals/"+uuid.NewString()+"/reverse", validReversePayload, f.adminToken, "err-key", "reverse-err")
+
+			assertJournalError(t, rec, tc.wantStatus, tc.wantCode, "reverse-err")
+			if strings.Contains(rec.Body.String(), tc.rawSecret) || strings.Contains(rec.Body.String(), "raw-") {
+				t.Fatalf("response leaked raw gRPC message: %s", rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestReverseJournalRBAC(t *testing.T) {
+	t.Run("unauthenticated returns 401", func(t *testing.T) {
+		f := newJournalFixture(t)
+		rec := doJournalRequest(t, f.handler, http.MethodPost, "/v1/journals/"+uuid.NewString()+"/reverse", validReversePayload, "", "", "reverse-noauth")
+		assertJournalError(t, rec, http.StatusUnauthorized, xerror.CodeUnauthorized, "reverse-noauth")
+		if len(f.ledger.reverseCalls) != 0 {
+			t.Fatalf("ledger unexpectedly called %d times", len(f.ledger.reverseCalls))
+		}
+	})
+
+	t.Run("viewer cannot reverse journal", func(t *testing.T) {
+		f := newJournalFixture(t)
+		rec := doJournalRequest(t, f.handler, http.MethodPost, "/v1/journals/"+uuid.NewString()+"/reverse", validReversePayload, f.viewerToken, "idem", "reverse-viewer")
+		assertJournalError(t, rec, http.StatusForbidden, xerror.CodeForbidden, "reverse-viewer")
+		if len(f.ledger.reverseCalls) != 0 || len(f.ledger.reverseActors) != 0 {
+			t.Fatalf("ledger unexpectedly called: calls=%d actors=%v", len(f.ledger.reverseCalls), f.ledger.reverseActors)
 		}
 	})
 }

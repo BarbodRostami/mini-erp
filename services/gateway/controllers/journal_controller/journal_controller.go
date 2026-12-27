@@ -36,6 +36,7 @@ const (
 // Ledger زیرمجموعه‌ای از ledgerclient.API است که کنترلر اسناد به آن نیاز دارد.
 type Ledger interface {
 	PostJournal(ctx context.Context, req *ledgerv1.PostJournalRequest) (*ledgerv1.PostJournalResponse, error)
+	ReverseJournal(ctx context.Context, req *ledgerv1.ReverseJournalRequest) (*ledgerv1.ReverseJournalResponse, error)
 	GetJournal(ctx context.Context, req *ledgerv1.GetJournalRequest) (*ledgerv1.GetJournalResponse, error)
 	ListJournals(ctx context.Context, req *ledgerv1.ListJournalsRequest) (*ledgerv1.ListJournalsResponse, error)
 }
@@ -72,6 +73,11 @@ type postJournalLineReq struct {
 	Side        string `json:"side" validate:"required,oneof=debit credit"`
 	AmountMinor int64  `json:"amount_minor" validate:"required,gt=0"`
 	Description string `json:"description" validate:"max=256"`
+}
+
+type reverseJournalRequest struct {
+	PostingDate string `json:"posting_date" validate:"required,validdate"`
+	Description string `json:"description" validate:"max=512"`
 }
 
 type journalResponse struct {
@@ -171,6 +177,55 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Reverse درخواست POST /v1/journals/{id}/reverse را مدیریت می‌کند، شناسه سند و
+// ورودی را اعتبارسنجی می‌کند، هدر Idempotency-Key را به فیلد idempotency_key
+// درخواست gRPC نگاشت می‌کند و سند برگشتی را با وضعیت 201 برمی‌گرداند. شناسه
+// کاربر احراز هویت‌شده به‌عنوان actor در metadata به ledger ارسال می‌شود.
+func (h *Handler) Reverse(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseJournalID(w, r)
+	if !ok {
+		return
+	}
+
+	var req reverseJournalRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	normalizeReverseJournalRequest(&req)
+	if err := h.validate.Struct(req); err != nil {
+		xerror.Write(w, r, xerror.FromValidation(err))
+		return
+	}
+
+	idempotencyKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if utf8.RuneCountInString(idempotencyKey) > maxIdempotencyKeyLength {
+		xerror.Write(w, r, xerror.BadRequest())
+		return
+	}
+
+	actorCtx, ok := actorContext(r)
+	if !ok {
+		xerror.Write(w, r, xerror.Unauthorized())
+		return
+	}
+
+	resp, err := h.ledger.ReverseJournal(actorCtx, &ledgerv1.ReverseJournalRequest{
+		JournalId:      id.String(),
+		PostingDate:    req.PostingDate,
+		Description:    req.Description,
+		IdempotencyKey: idempotencyKey,
+	})
+	if err != nil {
+		xerror.Write(w, r, xerror.FromLedgerError(err))
+		return
+	}
+
+	writeJSON(w, r, http.StatusCreated, postJournalResponse{
+		Journal:          newJournalResponse(resp.GetJournal()),
+		IdempotentReplay: resp.GetIdempotentReplay(),
+	})
+}
+
 // Get درخواست GET /v1/journals/{id} را مدیریت می‌کند و سند را با شناسه معتبر
 // UUID برمی‌گرداند.
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -225,6 +280,11 @@ func normalizePostJournalRequest(req *postJournalRequest) {
 		req.Lines[i].Side = strings.TrimSpace(req.Lines[i].Side)
 		req.Lines[i].Description = strings.TrimSpace(req.Lines[i].Description)
 	}
+}
+
+func normalizeReverseJournalRequest(req *reverseJournalRequest) {
+	req.PostingDate = strings.TrimSpace(req.PostingDate)
+	req.Description = strings.TrimSpace(req.Description)
 }
 
 func validateDate(fl validator.FieldLevel) bool {
