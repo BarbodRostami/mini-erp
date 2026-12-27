@@ -492,6 +492,108 @@ func (s *service) ListPeriodLocks(ctx context.Context) ([]PeriodLock, error) {
 	return s.store.ListPeriodLocks(ctx)
 }
 
+// GetTrialBalance گزارش تراز آزمایشی را تا تاریخ داده‌شده (یا همه اسناد اگر
+// خالی باشد) با جمع بدهکار/بستانکار و مانده هر حساب برمی‌گرداند.
+func (s *service) GetTrialBalance(ctx context.Context, input GetTrialBalanceInput) (TrialBalance, error) {
+	asOfDate := ""
+	if strings.TrimSpace(input.AsOfDate) != "" {
+		parsed, err := parseDate(input.AsOfDate)
+		if err != nil {
+			return TrialBalance{}, InvalidArgument("as_of_date is invalid")
+		}
+		asOfDate = parsed.Format(dateLayout)
+	}
+
+	storeRows, err := s.store.GetTrialBalance(ctx, asOfDate)
+	if err != nil {
+		return TrialBalance{}, err
+	}
+	rows := make([]TrialBalanceRow, 0, len(storeRows))
+	var totalDebit, totalCredit int64
+	for _, row := range storeRows {
+		row.BalanceMinor = row.DebitMinor - row.CreditMinor
+		totalDebit += row.DebitMinor
+		totalCredit += row.CreditMinor
+		rows = append(rows, row)
+	}
+	return TrialBalance{
+		Rows:             rows,
+		TotalDebitMinor:  totalDebit,
+		TotalCreditMinor: totalCredit,
+		Currency:         s.baseCurrency,
+	}, nil
+}
+
+// GetAccountLedger گزارش دفتر کل یک حساب را در بازه تاریخ داده‌شده همراه با
+// مانده ابتدایی، مانده جاری هر سطر و مانده پایانی برمی‌گرداند.
+func (s *service) GetAccountLedger(ctx context.Context, input GetAccountLedgerInput) (AccountLedger, error) {
+	accountID, err := parseID(input.AccountID)
+	if err != nil {
+		return AccountLedger{}, err
+	}
+
+	fromDate := ""
+	if strings.TrimSpace(input.FromDate) != "" {
+		parsed, err := parseDate(input.FromDate)
+		if err != nil {
+			return AccountLedger{}, InvalidArgument("from_date is invalid")
+		}
+		fromDate = parsed.Format(dateLayout)
+	}
+	toDate := ""
+	if strings.TrimSpace(input.ToDate) != "" {
+		parsed, err := parseDate(input.ToDate)
+		if err != nil {
+			return AccountLedger{}, InvalidArgument("to_date is invalid")
+		}
+		toDate = parsed.Format(dateLayout)
+	}
+	if fromDate != "" && toDate != "" && fromDate > toDate {
+		return AccountLedger{}, InvalidArgument("from_date must not be after to_date")
+	}
+
+	if _, err := s.store.GetAccount(ctx, accountID); err != nil {
+		if IsKind(err, KindNotFound) {
+			return AccountLedger{}, NotFound(ReasonNotFound, "account not found")
+		}
+		return AccountLedger{}, err
+	}
+
+	data, err := s.store.GetAccountLedger(ctx, AccountLedgerQuery{
+		AccountID: accountID,
+		FromDate:  fromDate,
+		ToDate:    toDate,
+	})
+	if err != nil {
+		return AccountLedger{}, err
+	}
+
+	opening := data.OpeningBalanceMinor
+	if fromDate == "" {
+		opening = 0
+	}
+	running := opening
+	entries := make([]AccountLedgerEntry, 0, len(data.Entries))
+	for _, entry := range data.Entries {
+		switch entry.Side {
+		case EntrySideDebit:
+			running += entry.AmountMinor
+		case EntrySideCredit:
+			running -= entry.AmountMinor
+		default:
+			return AccountLedger{}, InvalidArgument("entry side is invalid")
+		}
+		entry.RunningBalanceMinor = running
+		entries = append(entries, entry)
+	}
+	return AccountLedger{
+		Entries:             entries,
+		OpeningBalanceMinor: opening,
+		ClosingBalanceMinor: running,
+		Currency:            s.baseCurrency,
+	}, nil
+}
+
 const maxInt64 = int64(^uint64(0) >> 1)
 
 func parseDate(raw string) (time.Time, error) {

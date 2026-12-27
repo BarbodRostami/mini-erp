@@ -17,16 +17,18 @@ import (
 )
 
 type fakeService struct {
-	createAccountFn   func(context.Context, ledger.CreateAccountInput, string) (ledger.Account, error)
-	getAccountFn      func(context.Context, string) (ledger.Account, error)
-	listAccountsFn    func(context.Context, ledger.ListAccountsInput) ([]ledger.Account, error)
-	deactivateFn      func(context.Context, string, string) (ledger.Account, error)
-	postJournalFn     func(context.Context, ledger.PostJournalInput, string) (ledger.Journal, bool, error)
-	reverseJournalFn  func(context.Context, ledger.ReverseJournalInput, string) (ledger.Journal, bool, error)
-	getJournalFn      func(context.Context, string) (ledger.Journal, error)
-	listJournalsFn    func(context.Context, ledger.ListJournalsInput) ([]ledger.Journal, error)
-	lockPeriodFn      func(context.Context, string, string) (ledger.PeriodLock, error)
-	listPeriodLocksFn func(context.Context) ([]ledger.PeriodLock, error)
+	createAccountFn    func(context.Context, ledger.CreateAccountInput, string) (ledger.Account, error)
+	getAccountFn       func(context.Context, string) (ledger.Account, error)
+	listAccountsFn     func(context.Context, ledger.ListAccountsInput) ([]ledger.Account, error)
+	deactivateFn       func(context.Context, string, string) (ledger.Account, error)
+	postJournalFn      func(context.Context, ledger.PostJournalInput, string) (ledger.Journal, bool, error)
+	reverseJournalFn   func(context.Context, ledger.ReverseJournalInput, string) (ledger.Journal, bool, error)
+	getJournalFn       func(context.Context, string) (ledger.Journal, error)
+	listJournalsFn     func(context.Context, ledger.ListJournalsInput) ([]ledger.Journal, error)
+	lockPeriodFn       func(context.Context, string, string) (ledger.PeriodLock, error)
+	listPeriodLocksFn  func(context.Context) ([]ledger.PeriodLock, error)
+	getTrialBalanceFn  func(context.Context, ledger.GetTrialBalanceInput) (ledger.TrialBalance, error)
+	getAccountLedgerFn func(context.Context, ledger.GetAccountLedgerInput) (ledger.AccountLedger, error)
 }
 
 func (f *fakeService) CreateAccount(ctx context.Context, input ledger.CreateAccountInput, actorID string) (ledger.Account, error) {
@@ -97,6 +99,20 @@ func (f *fakeService) ListPeriodLocks(ctx context.Context) ([]ledger.PeriodLock,
 		return nil, errors.New("unexpected ListPeriodLocks call")
 	}
 	return f.listPeriodLocksFn(ctx)
+}
+
+func (f *fakeService) GetTrialBalance(ctx context.Context, input ledger.GetTrialBalanceInput) (ledger.TrialBalance, error) {
+	if f.getTrialBalanceFn == nil {
+		return ledger.TrialBalance{}, errors.New("unexpected GetTrialBalance call")
+	}
+	return f.getTrialBalanceFn(ctx, input)
+}
+
+func (f *fakeService) GetAccountLedger(ctx context.Context, input ledger.GetAccountLedgerInput) (ledger.AccountLedger, error) {
+	if f.getAccountLedgerFn == nil {
+		return ledger.AccountLedger{}, errors.New("unexpected GetAccountLedger call")
+	}
+	return f.getAccountLedgerFn(ctx, input)
 }
 
 func contextWithActor(actorID string) context.Context {
@@ -339,13 +355,6 @@ func TestErrorMapping(t *testing.T) {
 	}
 	if status.Convert(internalErr).Message() != "internal error" {
 		t.Fatalf("internal message leaked: %q", status.Convert(internalErr).Message())
-	}
-}
-
-func TestUnimplementedMethods(t *testing.T) {
-	_, err := New(&fakeService{}).GetTrialBalance(context.Background(), &ledgerv1.GetTrialBalanceRequest{})
-	if status.Code(err) != codes.Unimplemented {
-		t.Fatalf("GetTrialBalance code = %s, want Unimplemented", status.Code(err))
 	}
 }
 
@@ -785,5 +794,148 @@ func TestListJournals(t *testing.T) {
 		return nil, ledger.InvalidArgument("from_date is invalid")
 	}}
 	_, err = New(svc).ListJournals(context.Background(), &ledgerv1.ListJournalsRequest{FromDate: "bad"})
+	requireErrorInfo(t, err, codes.InvalidArgument, ledger.ReasonInvalidArgument)
+}
+
+func TestGetTrialBalance(t *testing.T) {
+	var gotInput ledger.GetTrialBalanceInput
+	accountID := uuid.MustParse("11111111-1111-1111-1111-111111111111")
+	svc := &fakeService{getTrialBalanceFn: func(_ context.Context, input ledger.GetTrialBalanceInput) (ledger.TrialBalance, error) {
+		gotInput = input
+		return ledger.TrialBalance{
+			Rows: []ledger.TrialBalanceRow{
+				{
+					AccountID:    accountID,
+					AccountCode:  "1000",
+					AccountName:  "Cash",
+					AccountType:  ledger.AccountTypeAsset,
+					DebitMinor:   1500,
+					CreditMinor:  200,
+					BalanceMinor: 1300,
+				},
+			},
+			TotalDebitMinor:  1500,
+			TotalCreditMinor: 200,
+			Currency:         "IRR",
+		}, nil
+	}}
+	resp, err := New(svc).GetTrialBalance(context.Background(), &ledgerv1.GetTrialBalanceRequest{AsOfDate: "2026-03-31"})
+	if err != nil {
+		t.Fatalf("GetTrialBalance: %v", err)
+	}
+	if gotInput.AsOfDate != "2026-03-31" {
+		t.Fatalf("as_of_date forwarded = %q, want 2026-03-31", gotInput.AsOfDate)
+	}
+	if len(resp.GetRows()) != 1 {
+		t.Fatalf("rows len = %d, want 1", len(resp.GetRows()))
+	}
+	row := resp.GetRows()[0]
+	if row.GetAccountId() != accountID.String() || row.GetAccountCode() != "1000" ||
+		row.GetAccountName() != "Cash" || row.GetAccountType() != ledgerv1.AccountType_ACCOUNT_TYPE_ASSET ||
+		row.GetDebitMinor() != 1500 || row.GetCreditMinor() != 200 || row.GetBalanceMinor() != 1300 {
+		t.Fatalf("unexpected trial balance row: %+v", row)
+	}
+	if resp.GetTotalDebitMinor() != 1500 || resp.GetTotalCreditMinor() != 200 || resp.GetCurrency() != "IRR" {
+		t.Fatalf("unexpected trial balance totals: %+v", resp)
+	}
+
+	emptySvc := &fakeService{getTrialBalanceFn: func(context.Context, ledger.GetTrialBalanceInput) (ledger.TrialBalance, error) {
+		return ledger.TrialBalance{Currency: "IRR"}, nil
+	}}
+	emptyResp, err := New(emptySvc).GetTrialBalance(context.Background(), &ledgerv1.GetTrialBalanceRequest{})
+	if err != nil {
+		t.Fatalf("GetTrialBalance empty: %v", err)
+	}
+	if emptyResp.GetRows() == nil || len(emptyResp.GetRows()) != 0 {
+		t.Fatalf("expected non-nil empty rows, got %#v", emptyResp.GetRows())
+	}
+	if emptyResp.GetCurrency() != "IRR" || emptyResp.GetTotalDebitMinor() != 0 || emptyResp.GetTotalCreditMinor() != 0 {
+		t.Fatalf("unexpected empty trial balance: %+v", emptyResp)
+	}
+
+	invalidSvc := &fakeService{getTrialBalanceFn: func(context.Context, ledger.GetTrialBalanceInput) (ledger.TrialBalance, error) {
+		return ledger.TrialBalance{}, ledger.InvalidArgument("as_of_date is invalid")
+	}}
+	_, err = New(invalidSvc).GetTrialBalance(context.Background(), &ledgerv1.GetTrialBalanceRequest{AsOfDate: "bad"})
+	requireErrorInfo(t, err, codes.InvalidArgument, ledger.ReasonInvalidArgument)
+}
+
+func TestGetAccountLedger(t *testing.T) {
+	var gotInput ledger.GetAccountLedgerInput
+	accountID := uuid.MustParse("11111111-1111-1111-1111-111111111111")
+	journalID := uuid.MustParse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+	svc := &fakeService{getAccountLedgerFn: func(_ context.Context, input ledger.GetAccountLedgerInput) (ledger.AccountLedger, error) {
+		gotInput = input
+		return ledger.AccountLedger{
+			Entries: []ledger.AccountLedgerEntry{
+				{
+					JournalID:           journalID,
+					JournalNumber:       7,
+					PostingDate:         time.Date(2026, 3, 5, 0, 0, 0, 0, time.UTC),
+					JournalDescription:  "payment",
+					LineDescription:     "cash out",
+					Side:                ledger.EntrySideCredit,
+					AmountMinor:         200,
+					RunningBalanceMinor: 550,
+				},
+			},
+			OpeningBalanceMinor: 750,
+			ClosingBalanceMinor: 550,
+			Currency:            "IRR",
+		}, nil
+	}}
+	resp, err := New(svc).GetAccountLedger(context.Background(), &ledgerv1.GetAccountLedgerRequest{
+		AccountId: accountID.String(),
+		FromDate:  "2026-03-01",
+		ToDate:    "2026-03-31",
+	})
+	if err != nil {
+		t.Fatalf("GetAccountLedger: %v", err)
+	}
+	if gotInput.AccountID != accountID.String() || gotInput.FromDate != "2026-03-01" || gotInput.ToDate != "2026-03-31" {
+		t.Fatalf("unexpected forwarded input: %+v", gotInput)
+	}
+	if len(resp.GetEntries()) != 1 {
+		t.Fatalf("entries len = %d, want 1", len(resp.GetEntries()))
+	}
+	entry := resp.GetEntries()[0]
+	if entry.GetJournalId() != journalID.String() || entry.GetJournalNumber() != 7 ||
+		entry.GetPostingDate() != "2026-03-05" || entry.GetJournalDescription() != "payment" ||
+		entry.GetLineDescription() != "cash out" || entry.GetSide() != ledgerv1.EntrySide_ENTRY_SIDE_CREDIT ||
+		entry.GetAmountMinor() != 200 || entry.GetRunningBalanceMinor() != 550 {
+		t.Fatalf("unexpected account ledger entry: %+v", entry)
+	}
+	if resp.GetOpeningBalanceMinor() != 750 || resp.GetClosingBalanceMinor() != 550 || resp.GetCurrency() != "IRR" {
+		t.Fatalf("unexpected account ledger summary: %+v", resp)
+	}
+
+	emptySvc := &fakeService{getAccountLedgerFn: func(context.Context, ledger.GetAccountLedgerInput) (ledger.AccountLedger, error) {
+		return ledger.AccountLedger{OpeningBalanceMinor: 300, ClosingBalanceMinor: 300, Currency: "IRR"}, nil
+	}}
+	emptyResp, err := New(emptySvc).GetAccountLedger(context.Background(), &ledgerv1.GetAccountLedgerRequest{AccountId: accountID.String()})
+	if err != nil {
+		t.Fatalf("GetAccountLedger empty: %v", err)
+	}
+	if emptyResp.GetEntries() == nil || len(emptyResp.GetEntries()) != 0 {
+		t.Fatalf("expected non-nil empty entries, got %#v", emptyResp.GetEntries())
+	}
+	if emptyResp.GetOpeningBalanceMinor() != 300 || emptyResp.GetClosingBalanceMinor() != 300 || emptyResp.GetCurrency() != "IRR" {
+		t.Fatalf("unexpected empty account ledger: %+v", emptyResp)
+	}
+
+	missingSvc := &fakeService{getAccountLedgerFn: func(context.Context, ledger.GetAccountLedgerInput) (ledger.AccountLedger, error) {
+		return ledger.AccountLedger{}, ledger.NotFound(ledger.ReasonNotFound, "account not found")
+	}}
+	_, err = New(missingSvc).GetAccountLedger(context.Background(), &ledgerv1.GetAccountLedgerRequest{AccountId: accountID.String()})
+	requireErrorInfo(t, err, codes.NotFound, ledger.ReasonNotFound)
+
+	invalidSvc := &fakeService{getAccountLedgerFn: func(context.Context, ledger.GetAccountLedgerInput) (ledger.AccountLedger, error) {
+		return ledger.AccountLedger{}, ledger.InvalidArgument("from_date must not be after to_date")
+	}}
+	_, err = New(invalidSvc).GetAccountLedger(context.Background(), &ledgerv1.GetAccountLedgerRequest{
+		AccountId: accountID.String(),
+		FromDate:  "2026-04-01",
+		ToDate:    "2026-03-01",
+	})
 	requireErrorInfo(t, err, codes.InvalidArgument, ledger.ReasonInvalidArgument)
 }

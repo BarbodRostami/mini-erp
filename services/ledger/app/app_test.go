@@ -85,6 +85,41 @@ func (stubService) ListPeriodLocks(context.Context) ([]ledger.PeriodLock, error)
 	return []ledger.PeriodLock{{Period: "2026-03", LockedAt: time.Unix(1700000000, 0).UTC()}}, nil
 }
 
+func (stubService) GetTrialBalance(context.Context, ledger.GetTrialBalanceInput) (ledger.TrialBalance, error) {
+	return ledger.TrialBalance{
+		Rows: []ledger.TrialBalanceRow{{
+			AccountID:    uuid.MustParse("11111111-1111-1111-1111-111111111111"),
+			AccountCode:  "1000",
+			AccountName:  "Cash",
+			AccountType:  ledger.AccountTypeAsset,
+			DebitMinor:   100,
+			CreditMinor:  40,
+			BalanceMinor: 60,
+		}},
+		TotalDebitMinor:  100,
+		TotalCreditMinor: 40,
+		Currency:         "IRR",
+	}, nil
+}
+
+func (stubService) GetAccountLedger(_ context.Context, input ledger.GetAccountLedgerInput) (ledger.AccountLedger, error) {
+	return ledger.AccountLedger{
+		Entries: []ledger.AccountLedgerEntry{{
+			JournalID:           uuid.MustParse("22222222-2222-2222-2222-222222222222"),
+			JournalNumber:       1,
+			PostingDate:         time.Unix(1700000000, 0).UTC(),
+			JournalDescription:  "opening",
+			LineDescription:     "cash",
+			Side:                ledger.EntrySideDebit,
+			AmountMinor:         100,
+			RunningBalanceMinor: 100,
+		}},
+		OpeningBalanceMinor: 0,
+		ClosingBalanceMinor: 100,
+		Currency:            "IRR",
+	}, nil
+}
+
 func TestLoadConfig(t *testing.T) {
 	t.Setenv(GRPCAddrEnv, "")
 	t.Setenv(DatabaseURLEnv, "")
