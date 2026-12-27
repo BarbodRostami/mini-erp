@@ -44,7 +44,7 @@ services:
     entrypoint:
       - /usr/local/bin/migrate
       - "-path=/migrations/ledger"
-      - "-database=postgres://${POSTGRES_USER:-minierp}:${POSTGRES_PASSWORD:-minierp_dev_password}@postgres:5432/${POSTGRES_DB:-minierp}?sslmode=disable"
+      - "-database=postgres://${POSTGRES_USER:-minierp}:${POSTGRES_PASSWORD:-minierp_dev_password}@postgres:5432/${POSTGRES_DB:-minierp}?sslmode=disable&x-migrations-table=ledger_schema_migrations"
     volumes:
       - ../migrations:/migrations:ro
     depends_on:
@@ -57,7 +57,7 @@ services:
     entrypoint:
       - /usr/local/bin/migrate
       - "-path=/migrations/gateway"
-      - "-database=postgres://${POSTGRES_USER:-minierp}:${POSTGRES_PASSWORD:-minierp_dev_password}@postgres:5432/${POSTGRES_DB:-minierp}?sslmode=disable"
+      - "-database=postgres://${POSTGRES_USER:-minierp}:${POSTGRES_PASSWORD:-minierp_dev_password}@postgres:5432/${POSTGRES_DB:-minierp}?sslmode=disable&x-migrations-table=gateway_schema_migrations"
     volumes:
       - ../migrations:/migrations:ro
     depends_on:
