@@ -18,6 +18,7 @@ import (
 	journalcontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/journal_controller"
 	"github.com/BarbodRostami/minierp/services/gateway/controllers/middlewares"
 	periodcontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/period_controller"
+	reportcontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/report_controller"
 	usercontroller "github.com/BarbodRostami/minierp/services/gateway/controllers/user_controller"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/auth"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/authstore"
@@ -187,6 +188,7 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, ledger ledgercl
 	accountHandler := accountcontroller.New(ledger)
 	journalHandler := journalcontroller.New(ledger)
 	periodHandler := periodcontroller.New(ledger)
+	reportHandler := reportcontroller.New(ledger)
 
 	r := chi.NewRouter()
 	r.Use(requestid.Middleware)
@@ -232,6 +234,9 @@ func New(cfg Config, store authstore.Store, signer *auth.Signer, ledger ledgercl
 
 	r.With(adminOnly...).Post("/v1/period-locks", periodHandler.Lock)
 	r.With(authMiddleware).Get("/v1/period-locks", periodHandler.List)
+
+	r.With(authMiddleware).Get("/v1/reports/trial-balance", reportHandler.GetTrialBalance)
+	r.With(authMiddleware).Get("/v1/accounts/{id}/ledger", reportHandler.GetAccountLedger)
 
 	return &App{
 		router: r,
