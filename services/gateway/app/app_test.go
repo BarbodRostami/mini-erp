@@ -19,6 +19,7 @@ import (
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/auth"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/authstore"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/authtoken"
+	"github.com/BarbodRostami/minierp/services/gateway/pkg/ledgerclient"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/passwordhash"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/requestid"
 	"github.com/BarbodRostami/minierp/services/gateway/pkg/xerror"
@@ -26,6 +27,10 @@ import (
 
 type stubStore struct {
 	authstore.Store
+}
+
+type stubLedgerClient struct {
+	ledgerclient.API
 }
 
 type fakeAuthStore struct {
@@ -208,7 +213,7 @@ func newTestAppWithDeps(t *testing.T, cfg Config, store authstore.Store, logger 
 	if err != nil {
 		t.Fatalf("new signer: %v", err)
 	}
-	a, err := New(cfg, store, signer, logger)
+	a, err := New(cfg, store, signer, stubLedgerClient{}, logger)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -357,11 +362,14 @@ func TestNewRejectsNilDependencies(t *testing.T) {
 		t.Fatalf("new signer: %v", err)
 	}
 
-	if _, err := New(Config{}, nil, signer, logger); err == nil {
+	if _, err := New(Config{}, nil, signer, stubLedgerClient{}, logger); err == nil {
 		t.Fatal("expected error for nil store")
 	}
-	if _, err := New(Config{}, stubStore{}, nil, logger); err == nil {
+	if _, err := New(Config{}, stubStore{}, nil, stubLedgerClient{}, logger); err == nil {
 		t.Fatal("expected error for nil signer")
+	}
+	if _, err := New(Config{}, stubStore{}, signer, nil, logger); err == nil {
+		t.Fatal("expected error for nil ledger client")
 	}
 }
 
