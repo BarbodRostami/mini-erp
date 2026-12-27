@@ -172,6 +172,65 @@ func (s *Server) ListJournals(ctx context.Context, req *ledgerv1.ListJournalsReq
 	return &ledgerv1.ListJournalsResponse{Journals: out}, nil
 }
 
+// GetTrialBalance گزارش تراز آزمایشی را برمی‌گرداند.
+func (s *Server) GetTrialBalance(ctx context.Context, req *ledgerv1.GetTrialBalanceRequest) (*ledgerv1.GetTrialBalanceResponse, error) {
+	report, err := s.service.GetTrialBalance(ctx, ledger.GetTrialBalanceInput{
+		AsOfDate: req.GetAsOfDate(),
+	})
+	if err != nil {
+		return nil, toStatus(err)
+	}
+	rows := make([]*ledgerv1.TrialBalanceRow, 0, len(report.Rows))
+	for _, row := range report.Rows {
+		rows = append(rows, &ledgerv1.TrialBalanceRow{
+			AccountId:    row.AccountID.String(),
+			AccountCode:  row.AccountCode,
+			AccountName:  row.AccountName,
+			AccountType:  accountTypeToProto(row.AccountType),
+			DebitMinor:   row.DebitMinor,
+			CreditMinor:  row.CreditMinor,
+			BalanceMinor: row.BalanceMinor,
+		})
+	}
+	return &ledgerv1.GetTrialBalanceResponse{
+		Rows:             rows,
+		TotalDebitMinor:  report.TotalDebitMinor,
+		TotalCreditMinor: report.TotalCreditMinor,
+		Currency:         report.Currency,
+	}, nil
+}
+
+// GetAccountLedger گزارش دفتر کل یک حساب را برمی‌گرداند.
+func (s *Server) GetAccountLedger(ctx context.Context, req *ledgerv1.GetAccountLedgerRequest) (*ledgerv1.GetAccountLedgerResponse, error) {
+	report, err := s.service.GetAccountLedger(ctx, ledger.GetAccountLedgerInput{
+		AccountID: req.GetAccountId(),
+		FromDate:  req.GetFromDate(),
+		ToDate:    req.GetToDate(),
+	})
+	if err != nil {
+		return nil, toStatus(err)
+	}
+	entries := make([]*ledgerv1.AccountLedgerEntry, 0, len(report.Entries))
+	for _, entry := range report.Entries {
+		entries = append(entries, &ledgerv1.AccountLedgerEntry{
+			JournalId:           entry.JournalID.String(),
+			JournalNumber:       entry.JournalNumber,
+			PostingDate:         entry.PostingDate.Format("2006-01-02"),
+			JournalDescription:  entry.JournalDescription,
+			LineDescription:     entry.LineDescription,
+			Side:                entrySideToProto(entry.Side),
+			AmountMinor:         entry.AmountMinor,
+			RunningBalanceMinor: entry.RunningBalanceMinor,
+		})
+	}
+	return &ledgerv1.GetAccountLedgerResponse{
+		Entries:             entries,
+		OpeningBalanceMinor: report.OpeningBalanceMinor,
+		ClosingBalanceMinor: report.ClosingBalanceMinor,
+		Currency:            report.Currency,
+	}, nil
+}
+
 func journalToProto(journal ledger.Journal) *ledgerv1.Journal {
 	out := &ledgerv1.Journal{
 		Id:               journal.ID.String(),

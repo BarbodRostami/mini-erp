@@ -78,6 +78,16 @@ type fakeStore struct {
 	listPeriodLocksCalls int
 	listPeriodLocksRes   []PeriodLock
 	listPeriodLocksErr   error
+
+	trialBalanceCalls int
+	trialBalanceAsOf  string
+	trialBalanceRes   []TrialBalanceRow
+	trialBalanceErr   error
+
+	accountLedgerCalls int
+	accountLedgerQuery AccountLedgerQuery
+	accountLedgerRes   AccountLedgerData
+	accountLedgerErr   error
 }
 
 func (f *fakeStore) CreateAccount(_ context.Context, account Account, audit AuditLog) (Account, error) {
@@ -181,6 +191,18 @@ func (f *fakeStore) LockPeriod(_ context.Context, period string, audit AuditLog)
 func (f *fakeStore) ListPeriodLocks(_ context.Context) ([]PeriodLock, error) {
 	f.listPeriodLocksCalls++
 	return f.listPeriodLocksRes, f.listPeriodLocksErr
+}
+
+func (f *fakeStore) GetTrialBalance(_ context.Context, asOfDate string) ([]TrialBalanceRow, error) {
+	f.trialBalanceCalls++
+	f.trialBalanceAsOf = asOfDate
+	return f.trialBalanceRes, f.trialBalanceErr
+}
+
+func (f *fakeStore) GetAccountLedger(_ context.Context, query AccountLedgerQuery) (AccountLedgerData, error) {
+	f.accountLedgerCalls++
+	f.accountLedgerQuery = query
+	return f.accountLedgerRes, f.accountLedgerErr
 }
 
 func newTestService(t *testing.T, store Store) Service {
@@ -1320,5 +1342,237 @@ func TestListPeriodLocks(t *testing.T) {
 	svc = newTestService(t, &fakeStore{listPeriodLocksErr: boom})
 	if _, err := svc.ListPeriodLocks(context.Background()); !errors.Is(err, boom) {
 		t.Fatalf("expected store error, got %v", err)
+	}
+}
+
+func TestGetTrialBalance(t *testing.T) {
+	accA := uuid.MustParse("11111111-1111-1111-1111-111111111111")
+	accB := uuid.MustParse("22222222-2222-2222-2222-222222222222")
+	store := &fakeStore{trialBalanceRes: []TrialBalanceRow{
+		{AccountID: accA, AccountCode: "1000", AccountName: "Cash", AccountType: AccountTypeAsset, DebitMinor: 1500, CreditMinor: 200},
+		{AccountID: accB, AccountCode: "4000", AccountName: "Sales", AccountType: AccountTypeIncome, DebitMinor: 0, CreditMinor: 1300},
+	}}
+	svc := newTestService(t, store)
+
+	report, err := svc.GetTrialBalance(context.Background(), GetTrialBalanceInput{AsOfDate: " 2026-03-31 "})
+	if err != nil {
+		t.Fatalf("GetTrialBalance: %v", err)
+	}
+	if store.trialBalanceCalls != 1 || store.trialBalanceAsOf != "2026-03-31" {
+		t.Fatalf("store trial balance calls = %d as_of = %q", store.trialBalanceCalls, store.trialBalanceAsOf)
+	}
+	if len(report.Rows) != 2 {
+		t.Fatalf("rows len = %d, want 2", len(report.Rows))
+	}
+	if report.Rows[0].BalanceMinor != 1300 || report.Rows[1].BalanceMinor != -1300 {
+		t.Fatalf("unexpected balances: %+v", report.Rows)
+	}
+	if report.TotalDebitMinor != 1500 || report.TotalCreditMinor != 1500 {
+		t.Fatalf("totals = %d/%d, want 1500/1500", report.TotalDebitMinor, report.TotalCreditMinor)
+	}
+	if report.Currency != "IRR" {
+		t.Fatalf("currency = %q, want IRR", report.Currency)
+	}
+
+	emptyStore := &fakeStore{}
+	emptyReport, err := newTestService(t, emptyStore).GetTrialBalance(context.Background(), GetTrialBalanceInput{})
+	if err != nil {
+		t.Fatalf("GetTrialBalance empty: %v", err)
+	}
+	if emptyStore.trialBalanceAsOf != "" {
+		t.Fatalf("empty as_of forwarded %q, want empty", emptyStore.trialBalanceAsOf)
+	}
+	if emptyReport.Rows == nil || len(emptyReport.Rows) != 0 {
+		t.Fatalf("expected non-nil empty rows, got %#v", emptyReport.Rows)
+	}
+	if emptyReport.TotalDebitMinor != 0 || emptyReport.TotalCreditMinor != 0 || emptyReport.Currency != "IRR" {
+		t.Fatalf("unexpected empty report: %+v", emptyReport)
+	}
+}
+
+func TestGetTrialBalanceValidationAndStoreError(t *testing.T) {
+	store := &fakeStore{}
+	svc := newTestService(t, store)
+	for _, asOf := range []string{"bad", "2026-3-1", "2026-02-30"} {
+		_, err := svc.GetTrialBalance(context.Background(), GetTrialBalanceInput{AsOfDate: asOf})
+		if !IsKind(err, KindInvalidArgument) {
+			t.Fatalf("as_of %q: expected invalid argument, got %v", asOf, err)
+		}
+		if store.trialBalanceCalls != 0 {
+			t.Fatalf("as_of %q: store calls = %d, want 0", asOf, store.trialBalanceCalls)
+		}
+	}
+
+	boom := errors.New("boom")
+	svc = newTestService(t, &fakeStore{trialBalanceErr: boom})
+	if _, err := svc.GetTrialBalance(context.Background(), GetTrialBalanceInput{}); !errors.Is(err, boom) {
+		t.Fatalf("expected store error, got %v", err)
+	}
+}
+
+func TestGetAccountLedgerCalculation(t *testing.T) {
+	accountID := uuid.MustParse("11111111-1111-1111-1111-111111111111")
+	journal1 := uuid.MustParse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+	journal2 := uuid.MustParse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+	journal3 := uuid.MustParse("cccccccc-cccc-cccc-cccc-cccccccccccc")
+	store := &fakeStore{
+		accounts: map[uuid.UUID]Account{
+			accountID: {ID: accountID, Code: "1000", Name: "Cash", Type: AccountTypeAsset, IsActive: false},
+		},
+		accountLedgerRes: AccountLedgerData{
+			OpeningBalanceMinor: 250,
+			Entries: []AccountLedgerEntry{
+				{JournalID: journal1, JournalNumber: 2, PostingDate: time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC), JournalDescription: "deposit", LineDescription: "cash in", Side: EntrySideDebit, AmountMinor: 500},
+				{JournalID: journal2, JournalNumber: 3, PostingDate: time.Date(2026, 3, 5, 0, 0, 0, 0, time.UTC), JournalDescription: "payment", LineDescription: "cash out", Side: EntrySideCredit, AmountMinor: 200},
+				{JournalID: journal3, JournalNumber: 4, PostingDate: time.Date(2026, 3, 9, 0, 0, 0, 0, time.UTC), JournalDescription: "withdraw", LineDescription: "cash out", Side: EntrySideCredit, AmountMinor: 1000},
+			},
+		},
+	}
+	svc := newTestService(t, store)
+
+	report, err := svc.GetAccountLedger(context.Background(), GetAccountLedgerInput{
+		AccountID: accountID.String(),
+		FromDate:  "2026-03-01",
+		ToDate:    "2026-03-31",
+	})
+	if err != nil {
+		t.Fatalf("GetAccountLedger: %v", err)
+	}
+	if store.getCalls != 1 || store.getID != accountID {
+		t.Fatalf("get account calls = %d id = %s", store.getCalls, store.getID)
+	}
+	if store.accountLedgerCalls != 1 {
+		t.Fatalf("account ledger calls = %d, want 1", store.accountLedgerCalls)
+	}
+	wantQuery := AccountLedgerQuery{AccountID: accountID, FromDate: "2026-03-01", ToDate: "2026-03-31"}
+	if store.accountLedgerQuery != wantQuery {
+		t.Fatalf("query = %+v, want %+v", store.accountLedgerQuery, wantQuery)
+	}
+	if report.OpeningBalanceMinor != 250 || report.ClosingBalanceMinor != -450 {
+		t.Fatalf("opening/closing = %d/%d, want 250/-450", report.OpeningBalanceMinor, report.ClosingBalanceMinor)
+	}
+	if report.Currency != "IRR" {
+		t.Fatalf("currency = %q, want IRR", report.Currency)
+	}
+	if len(report.Entries) != 3 {
+		t.Fatalf("entries len = %d, want 3", len(report.Entries))
+	}
+	wantRunning := []int64{750, 550, -450}
+	for i, want := range wantRunning {
+		if report.Entries[i].RunningBalanceMinor != want {
+			t.Fatalf("entry %d running = %d, want %d", i, report.Entries[i].RunningBalanceMinor, want)
+		}
+	}
+	if report.Entries[0].JournalDescription != "deposit" || report.Entries[0].LineDescription != "cash in" {
+		t.Fatalf("unexpected descriptions: %+v", report.Entries[0])
+	}
+}
+
+func TestGetAccountLedgerEmptyFromAndEmptyEntries(t *testing.T) {
+	accountID := uuid.MustParse("11111111-1111-1111-1111-111111111111")
+	store := &fakeStore{
+		accounts: map[uuid.UUID]Account{
+			accountID: {ID: accountID, Code: "1000", Name: "Cash", Type: AccountTypeAsset, IsActive: true},
+		},
+		accountLedgerRes: AccountLedgerData{
+			OpeningBalanceMinor: 999,
+			Entries: []AccountLedgerEntry{
+				{JournalNumber: 1, PostingDate: time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC), Side: EntrySideDebit, AmountMinor: 100},
+			},
+		},
+	}
+	svc := newTestService(t, store)
+
+	report, err := svc.GetAccountLedger(context.Background(), GetAccountLedgerInput{AccountID: accountID.String()})
+	if err != nil {
+		t.Fatalf("GetAccountLedger without dates: %v", err)
+	}
+	if store.accountLedgerQuery.FromDate != "" || store.accountLedgerQuery.ToDate != "" {
+		t.Fatalf("expected empty date filters, got %+v", store.accountLedgerQuery)
+	}
+	if report.OpeningBalanceMinor != 0 || report.ClosingBalanceMinor != 100 {
+		t.Fatalf("opening/closing = %d/%d, want 0/100", report.OpeningBalanceMinor, report.ClosingBalanceMinor)
+	}
+	if len(report.Entries) != 1 || report.Entries[0].RunningBalanceMinor != 100 {
+		t.Fatalf("unexpected entries: %+v", report.Entries)
+	}
+
+	emptyStore := &fakeStore{
+		accounts: map[uuid.UUID]Account{
+			accountID: {ID: accountID, Code: "1000", Name: "Cash", Type: AccountTypeAsset, IsActive: true},
+		},
+		accountLedgerRes: AccountLedgerData{OpeningBalanceMinor: 300},
+	}
+	emptyReport, err := newTestService(t, emptyStore).GetAccountLedger(context.Background(), GetAccountLedgerInput{
+		AccountID: accountID.String(),
+		FromDate:  "2026-02-01",
+		ToDate:    "2026-02-28",
+	})
+	if err != nil {
+		t.Fatalf("GetAccountLedger empty: %v", err)
+	}
+	if emptyReport.Entries == nil || len(emptyReport.Entries) != 0 {
+		t.Fatalf("expected non-nil empty entries, got %#v", emptyReport.Entries)
+	}
+	if emptyReport.OpeningBalanceMinor != 300 || emptyReport.ClosingBalanceMinor != 300 {
+		t.Fatalf("empty opening/closing = %d/%d, want 300/300", emptyReport.OpeningBalanceMinor, emptyReport.ClosingBalanceMinor)
+	}
+}
+
+func TestGetAccountLedgerValidationAndErrors(t *testing.T) {
+	accountID := uuid.MustParse("11111111-1111-1111-1111-111111111111")
+	validAccount := map[uuid.UUID]Account{
+		accountID: {ID: accountID, Code: "1000", Name: "Cash", Type: AccountTypeAsset, IsActive: true},
+	}
+
+	for _, id := range []string{"", "bad", uuid.Nil.String()} {
+		store := &fakeStore{accounts: validAccount}
+		_, err := newTestService(t, store).GetAccountLedger(context.Background(), GetAccountLedgerInput{AccountID: id})
+		if !IsKind(err, KindInvalidArgument) {
+			t.Fatalf("account id %q: expected invalid argument, got %v", id, err)
+		}
+		if store.getCalls != 0 || store.accountLedgerCalls != 0 {
+			t.Fatalf("account id %q: unexpected store calls", id)
+		}
+	}
+
+	invalidDates := []GetAccountLedgerInput{
+		{AccountID: accountID.String(), FromDate: "bad"},
+		{AccountID: accountID.String(), ToDate: "2026-02-30"},
+		{AccountID: accountID.String(), FromDate: "2026-04-01", ToDate: "2026-03-01"},
+	}
+	for _, input := range invalidDates {
+		store := &fakeStore{accounts: validAccount}
+		_, err := newTestService(t, store).GetAccountLedger(context.Background(), input)
+		if !IsKind(err, KindInvalidArgument) {
+			t.Fatalf("input %+v: expected invalid argument, got %v", input, err)
+		}
+		if store.getCalls != 0 || store.accountLedgerCalls != 0 {
+			t.Fatalf("input %+v: unexpected store calls", input)
+		}
+	}
+
+	missingStore := &fakeStore{accounts: map[uuid.UUID]Account{}}
+	_, err := newTestService(t, missingStore).GetAccountLedger(context.Background(), GetAccountLedgerInput{AccountID: accountID.String()})
+	if !IsKind(err, KindNotFound) {
+		t.Fatalf("missing account: expected not found, got %v", err)
+	}
+	domainErr, ok := AsError(err)
+	if !ok || domainErr.Reason != ReasonNotFound {
+		t.Fatalf("missing account: reason = %v, want NOT_FOUND", err)
+	}
+	if missingStore.accountLedgerCalls != 0 {
+		t.Fatalf("missing account: ledger calls = %d, want 0", missingStore.accountLedgerCalls)
+	}
+
+	boom := errors.New("boom")
+	store := &fakeStore{accounts: validAccount, getErr: boom}
+	if _, err := newTestService(t, store).GetAccountLedger(context.Background(), GetAccountLedgerInput{AccountID: accountID.String()}); !errors.Is(err, boom) {
+		t.Fatalf("expected get account error, got %v", err)
+	}
+
+	store = &fakeStore{accounts: validAccount, accountLedgerErr: boom}
+	if _, err := newTestService(t, store).GetAccountLedger(context.Background(), GetAccountLedgerInput{AccountID: accountID.String()}); !errors.Is(err, boom) {
+		t.Fatalf("expected account ledger error, got %v", err)
 	}
 }

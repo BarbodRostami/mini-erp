@@ -155,6 +155,70 @@ type ReverseJournalInput struct {
 	IdempotencyKey string
 }
 
+// GetTrialBalanceInput ورودی گزارش تراز آزمایشی است.
+type GetTrialBalanceInput struct {
+	AsOfDate string
+}
+
+// TrialBalanceRow یک سطر تراز آزمایشی برای یک حساب است.
+type TrialBalanceRow struct {
+	AccountID    uuid.UUID
+	AccountCode  string
+	AccountName  string
+	AccountType  AccountType
+	DebitMinor   int64
+	CreditMinor  int64
+	BalanceMinor int64
+}
+
+// TrialBalance گزارش تراز آزمایشی را نمایش می‌دهد.
+type TrialBalance struct {
+	Rows             []TrialBalanceRow
+	TotalDebitMinor  int64
+	TotalCreditMinor int64
+	Currency         string
+}
+
+// GetAccountLedgerInput ورودی گزارش دفتر کل حساب است.
+type GetAccountLedgerInput struct {
+	AccountID string
+	FromDate  string
+	ToDate    string
+}
+
+// AccountLedgerQuery پارامترهای نرمال‌شده query دفتر کل حساب است.
+type AccountLedgerQuery struct {
+	AccountID uuid.UUID
+	FromDate  string
+	ToDate    string
+}
+
+// AccountLedgerEntry یک سطر دفتر کل حساب را نمایش می‌دهد.
+type AccountLedgerEntry struct {
+	JournalID           uuid.UUID
+	JournalNumber       int64
+	PostingDate         time.Time
+	JournalDescription  string
+	LineDescription     string
+	Side                EntrySide
+	AmountMinor         int64
+	RunningBalanceMinor int64
+}
+
+// AccountLedgerData داده خام query دفتر کل حساب را پیش از محاسبه مانده‌ها نگه می‌دارد.
+type AccountLedgerData struct {
+	Entries             []AccountLedgerEntry
+	OpeningBalanceMinor int64
+}
+
+// AccountLedger گزارش دفتر کل یک حساب را نمایش می‌دهد.
+type AccountLedger struct {
+	Entries             []AccountLedgerEntry
+	OpeningBalanceMinor int64
+	ClosingBalanceMinor int64
+	Currency            string
+}
+
 // Store قرارداد ذخیره‌سازی ledger است.
 type Store interface {
 	CreateAccount(ctx context.Context, account Account, audit AuditLog) (Account, error)
@@ -171,6 +235,9 @@ type Store interface {
 
 	LockPeriod(ctx context.Context, period string, audit AuditLog) (PeriodLock, error)
 	ListPeriodLocks(ctx context.Context) ([]PeriodLock, error)
+
+	GetTrialBalance(ctx context.Context, asOfDate string) ([]TrialBalanceRow, error)
+	GetAccountLedger(ctx context.Context, query AccountLedgerQuery) (AccountLedgerData, error)
 }
 
 // Service قرارداد منطق دامنه ledger است.
@@ -187,4 +254,7 @@ type Service interface {
 
 	LockPeriod(ctx context.Context, period, actorID string) (PeriodLock, error)
 	ListPeriodLocks(ctx context.Context) ([]PeriodLock, error)
+
+	GetTrialBalance(ctx context.Context, input GetTrialBalanceInput) (TrialBalance, error)
+	GetAccountLedger(ctx context.Context, input GetAccountLedgerInput) (AccountLedger, error)
 }

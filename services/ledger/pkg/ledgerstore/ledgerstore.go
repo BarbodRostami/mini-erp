@@ -58,6 +58,27 @@ const (
 	queryGetPeriodLock    = "SELECT period, locked_at FROM ledger.period_locks WHERE period = $1"
 	queryListPeriodLocks  = "SELECT period, locked_at FROM ledger.period_locks ORDER BY period ASC"
 
+	queryTrialBalance = "SELECT a.id, a.code, a.name, a.type, " +
+		"COALESCE(SUM(CASE WHEN jl.side = 'debit' THEN jl.amount_minor ELSE 0 END), 0)::bigint, " +
+		"COALESCE(SUM(CASE WHEN jl.side = 'credit' THEN jl.amount_minor ELSE 0 END), 0)::bigint " +
+		"FROM ledger.journal_lines jl " +
+		"JOIN ledger.journals j ON j.id = jl.journal_id " +
+		"JOIN ledger.accounts a ON a.id = jl.account_id " +
+		"WHERE ($1::date IS NULL OR j.posting_date <= $1::date) " +
+		"GROUP BY a.id, a.code, a.name, a.type " +
+		"ORDER BY a.code ASC"
+	queryAccountOpeningBalance = "SELECT COALESCE(SUM(CASE WHEN jl.side = 'debit' THEN jl.amount_minor ELSE -jl.amount_minor END), 0)::bigint " +
+		"FROM ledger.journal_lines jl " +
+		"JOIN ledger.journals j ON j.id = jl.journal_id " +
+		"WHERE jl.account_id = $1 AND j.posting_date < $2::date"
+	queryAccountLedger = "SELECT j.id, j.number, j.posting_date, j.description, jl.description, jl.side, jl.amount_minor " +
+		"FROM ledger.journal_lines jl " +
+		"JOIN ledger.journals j ON j.id = jl.journal_id " +
+		"WHERE jl.account_id = $1 " +
+		"AND ($2::date IS NULL OR j.posting_date >= $2::date) " +
+		"AND ($3::date IS NULL OR j.posting_date <= $3::date) " +
+		"ORDER BY j.posting_date ASC, j.number ASC, jl.line_no ASC"
+
 	uniqueViolationCode           = "23505"
 	journalIdempotencyKeyIndex    = "journals_idempotency_key_uidx"
 	journalReversalOfIDConstraint = "journals_reversal_of_id_key"
@@ -448,6 +469,81 @@ func (s *PGStore) ListJournals(ctx context.Context, input ledger.ListJournalsInp
 	return journals, nil
 }
 
+// GetTrialBalance جمع بدهکار و بستانکار هر حساب را از سطرهای اسناد با
+// posting_date حداکثر تا تاریخ داده‌شده (یا همه اسناد اگر خالی باشد) محاسبه
+// می‌کند و مرتب بر اساس کد حساب برمی‌گرداند.
+func (s *PGStore) GetTrialBalance(ctx context.Context, asOfDate string) ([]ledger.TrialBalanceRow, error) {
+	var asOf any
+	if asOfDate != "" {
+		asOf = asOfDate
+	}
+
+	rows, err := s.pool.Query(ctx, queryTrialBalance, asOf)
+	if err != nil {
+		return nil, fmt.Errorf("ledgerstore: get trial balance: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]ledger.TrialBalanceRow, 0)
+	for rows.Next() {
+		row, err := scanTrialBalanceRow(rows)
+		if err != nil {
+			return nil, fmt.Errorf("ledgerstore: get trial balance: %w", err)
+		}
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("ledgerstore: get trial balance: %w", err)
+	}
+	return out, nil
+}
+
+// GetAccountLedger مانده قبل از from_date و سطرهای حساب را در بازه تاریخ
+// داده‌شده مرتب بر اساس posting_date، شماره سند و شماره سطر برمی‌گرداند.
+func (s *PGStore) GetAccountLedger(ctx context.Context, query ledger.AccountLedgerQuery) (ledger.AccountLedgerData, error) {
+	var opening int64
+	if query.FromDate != "" {
+		if err := s.pool.QueryRow(
+			ctx,
+			queryAccountOpeningBalance,
+			query.AccountID,
+			query.FromDate,
+		).Scan(&opening); err != nil {
+			return ledger.AccountLedgerData{}, fmt.Errorf("ledgerstore: get account opening balance: %w", err)
+		}
+	}
+
+	var fromDate, toDate any
+	if query.FromDate != "" {
+		fromDate = query.FromDate
+	}
+	if query.ToDate != "" {
+		toDate = query.ToDate
+	}
+
+	rows, err := s.pool.Query(ctx, queryAccountLedger, query.AccountID, fromDate, toDate)
+	if err != nil {
+		return ledger.AccountLedgerData{}, fmt.Errorf("ledgerstore: get account ledger: %w", err)
+	}
+	defer rows.Close()
+
+	entries := make([]ledger.AccountLedgerEntry, 0)
+	for rows.Next() {
+		entry, err := scanAccountLedgerEntry(rows)
+		if err != nil {
+			return ledger.AccountLedgerData{}, fmt.Errorf("ledgerstore: get account ledger: %w", err)
+		}
+		entries = append(entries, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return ledger.AccountLedgerData{}, fmt.Errorf("ledgerstore: get account ledger: %w", err)
+	}
+	return ledger.AccountLedgerData{
+		Entries:             entries,
+		OpeningBalanceMinor: opening,
+	}, nil
+}
+
 func listJournalLines(ctx context.Context, q querier, journalID uuid.UUID) ([]ledger.JournalLine, error) {
 	rows, err := q.Query(ctx, queryJournalLines, journalID)
 	if err != nil {
@@ -499,6 +595,46 @@ func scanJournal(row interface{ Scan(dest ...any) error }) (ledger.Journal, erro
 		journal.ReversalOfID = &reversalID
 	}
 	return journal, nil
+}
+
+func scanTrialBalanceRow(row interface{ Scan(dest ...any) error }) (ledger.TrialBalanceRow, error) {
+	var (
+		item ledger.TrialBalanceRow
+		typ  string
+	)
+	if err := row.Scan(
+		&item.AccountID,
+		&item.AccountCode,
+		&item.AccountName,
+		&typ,
+		&item.DebitMinor,
+		&item.CreditMinor,
+	); err != nil {
+		return ledger.TrialBalanceRow{}, err
+	}
+	item.AccountType = ledger.AccountType(typ)
+	item.BalanceMinor = item.DebitMinor - item.CreditMinor
+	return item, nil
+}
+
+func scanAccountLedgerEntry(row interface{ Scan(dest ...any) error }) (ledger.AccountLedgerEntry, error) {
+	var (
+		entry ledger.AccountLedgerEntry
+		side  string
+	)
+	if err := row.Scan(
+		&entry.JournalID,
+		&entry.JournalNumber,
+		&entry.PostingDate,
+		&entry.JournalDescription,
+		&entry.LineDescription,
+		&side,
+		&entry.AmountMinor,
+	); err != nil {
+		return ledger.AccountLedgerEntry{}, err
+	}
+	entry.Side = ledger.EntrySide(side)
+	return entry, nil
 }
 
 func scanJournalLine(row interface{ Scan(dest ...any) error }) (ledger.JournalLine, error) {
