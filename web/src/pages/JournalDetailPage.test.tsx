@@ -61,9 +61,10 @@ function makeAuthValue(role: Role): AuthContextValue {
   }
 }
 
-function renderPage(role: Role = 'admin', id: string = JOURNAL_ID) {
+function renderPage(role: Role = 'admin', id: string = JOURNAL_ID, state?: unknown) {
+  const entry = state === undefined ? `/journals/${id}` : { pathname: `/journals/${id}`, state }
   return render(
-    <MemoryRouter initialEntries={[`/journals/${id}`]}>
+    <MemoryRouter initialEntries={[entry]}>
       <AuthContext.Provider value={makeAuthValue(role)}>
         <Routes>
           <Route path="/journals/:id" element={<JournalDetailPage />} />
@@ -221,6 +222,17 @@ describe('JournalDetailPage', () => {
     expect(originalLink).toHaveAttribute('href', `/journals/${ORIGINAL_ID}`)
     expect(screen.getByText('برگشتی')).toBeInTheDocument()
     expect(screen.getByText(ORIGINAL_ID)).toBeInTheDocument()
+  })
+
+  it('shows an idempotent replay notice when navigated with idempotent_replay state', async () => {
+    renderPage('admin', JOURNAL_ID, { idempotent_replay: true })
+
+    expect(
+      await screen.findByText(
+        'این سند قبلاً با همین درخواست ثبت شده بود؛ سند موجود نمایش داده می‌شود.',
+      ),
+    ).toBeInTheDocument()
+    expect(await screen.findByText('فروش نقدی')).toBeInTheDocument()
   })
 
   it('hides the reversal form for viewers', async () => {

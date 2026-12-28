@@ -107,6 +107,25 @@ describe('App routing', () => {
     expect(await screen.findByText('سندی یافت نشد')).toBeInTheDocument()
   })
 
+  it('renders the journal create page on /journals/new for authenticated users', async () => {
+    setTokens('access-1', 'refresh-1')
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/v1/me') {
+        return mockResponse({ body: adminUser })
+      }
+      if (url.startsWith('/v1/accounts')) {
+        return mockResponse({ body: { items: [] } })
+      }
+      throw new Error(`unexpected request: ${url}`)
+    })
+    renderApp('/journals/new')
+
+    expect(await screen.findByRole('heading', { name: 'ثبت سند جدید' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'ناوبری اصلی' })).toBeInTheDocument()
+    expect(await screen.findAllByRole('option', { name: 'انتخاب حساب' })).toHaveLength(2)
+  })
+
   it('renders the journal detail page on /journals/:id for authenticated users', async () => {
     setTokens('access-1', 'refresh-1')
     const journalId = '11111111-1111-4111-8111-111111111111'

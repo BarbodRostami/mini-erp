@@ -3,6 +3,7 @@ import { AuthProvider } from '@/auth/AuthContext'
 import ProtectedRoute from '@/auth/ProtectedRoute'
 import AccountsPage from '@/pages/AccountsPage'
 import HomePage from '@/pages/HomePage'
+import JournalCreatePage from '@/pages/JournalCreatePage'
 import JournalDetailPage from '@/pages/JournalDetailPage'
 import JournalsPage from '@/pages/JournalsPage'
 import LoginPage from '@/pages/LoginPage'
@@ -16,6 +17,7 @@ export function AppRoutes() {
         <Route index element={<HomePage />} />
         <Route path="/accounts" element={<AccountsPage />} />
         <Route path="/journals" element={<JournalsPage />} />
+        <Route path="/journals/new" element={<JournalCreatePage />} />
         <Route path="/journals/:id" element={<JournalDetailPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
