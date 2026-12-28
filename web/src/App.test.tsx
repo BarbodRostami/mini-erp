@@ -173,4 +173,93 @@ describe('App routing', () => {
     expect(screen.getByRole('navigation', { name: 'ناوبری اصلی' })).toBeInTheDocument()
     expect(await screen.findByText('حسابی یافت نشد')).toBeInTheDocument()
   })
+
+  it('renders the trial balance page on /reports/trial-balance for authenticated users', async () => {
+    setTokens('access-1', 'refresh-1')
+    const trialBalance = {
+      rows: [
+        {
+          account_id: 'acc-cash',
+          account_code: '1001',
+          account_name: 'صندوق',
+          account_type: 'asset',
+          debit_minor: 150000,
+          credit_minor: 0,
+          balance_minor: 150000,
+        },
+      ],
+      total_debit_minor: 150000,
+      total_credit_minor: 150000,
+      currency: 'IRR',
+    }
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/v1/me') {
+        return mockResponse({ body: adminUser })
+      }
+      if (url === '/v1/reports/trial-balance') {
+        return mockResponse({ body: trialBalance })
+      }
+      throw new Error(`unexpected request: ${url}`)
+    })
+    renderApp('/reports/trial-balance')
+
+    expect(await screen.findByRole('heading', { name: 'تراز آزمایشی' })).toBeInTheDocument()
+    expect(await screen.findByText('صندوق')).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'ناوبری اصلی' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'تراز آزمایشی' })).toHaveAttribute(
+      'href',
+      '/reports/trial-balance',
+    )
+  })
+
+  it('renders the account ledger page on /accounts/:id/ledger for authenticated users', async () => {
+    setTokens('access-1', 'refresh-1')
+    const accountId = '11111111-1111-4111-8111-111111111111'
+    const account = {
+      id: accountId,
+      code: '1001',
+      name: 'صندوق',
+      type: 'asset',
+      is_active: true,
+      created_at: '2024-03-01T08:00:00Z',
+      updated_at: '2024-03-01T08:00:00Z',
+    }
+    const ledger = {
+      entries: [
+        {
+          journal_id: '22222222-2222-4222-8222-222222222222',
+          journal_number: 12,
+          posting_date: '2024-03-20',
+          journal_description: 'فروش نقدی',
+          line_description: 'دریافت نقد',
+          side: 'debit',
+          amount_minor: 100000,
+          running_balance_minor: 150000,
+        },
+      ],
+      opening_balance_minor: 50000,
+      closing_balance_minor: 150000,
+      currency: 'IRR',
+    }
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/v1/me') {
+        return mockResponse({ body: adminUser })
+      }
+      if (url === `/v1/accounts/${accountId}`) {
+        return mockResponse({ body: account })
+      }
+      if (url === `/v1/accounts/${accountId}/ledger`) {
+        return mockResponse({ body: ledger })
+      }
+      throw new Error(`unexpected request: ${url}`)
+    })
+    renderApp(`/accounts/${accountId}/ledger`)
+
+    expect(await screen.findByRole('heading', { name: 'دفتر کل حساب' })).toBeInTheDocument()
+    expect(await screen.findByText('صندوق')).toBeInTheDocument()
+    expect(await screen.findByText('دریافت نقد')).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'ناوبری اصلی' })).toBeInTheDocument()
+  })
 })

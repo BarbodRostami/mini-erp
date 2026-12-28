@@ -16,7 +16,7 @@ const NAV_ITEMS = [
   { to: '/', label: 'داشبورد', end: true },
   { to: '/accounts', label: 'حساب‌ها', end: false },
   { to: '/journals', label: 'اسناد', end: false },
-  { to: '/trial-balance', label: 'تراز آزمایشی', end: false },
+  { to: '/reports/trial-balance', label: 'تراز آزمایشی', end: false },
 ] as const
 
 export default function AppShell({ user, onLogout, children }: AppShellProps) {

@@ -39,7 +39,10 @@ describe('AppShell', () => {
     expect(screen.getByRole('link', { name: 'داشبورد' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'حساب‌ها' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'اسناد' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'تراز آزمایشی' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'تراز آزمایشی' })).toHaveAttribute(
+      'href',
+      '/reports/trial-balance',
+    )
     expect(screen.getByText('سارا محمدی')).toBeInTheDocument()
     expect(screen.getByText('حسابدار')).toBeInTheDocument()
     expect(screen.getByText('محتوای صفحه')).toBeInTheDocument()
