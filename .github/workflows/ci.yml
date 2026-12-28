@@ -160,6 +160,14 @@ jobs:
         env:
           E2E_BASE_URL: http://localhost:3000
         run: npm run e2e
+      - name: Upload Playwright artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-artifacts
+          path: web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Show container logs on failure
         if: failure()
         run: docker compose -f deploy/docker-compose.yml --env-file .env.example logs --no-color --tail=200
