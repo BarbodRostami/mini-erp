@@ -124,6 +124,16 @@ migrate -path migrations/ledger -database "${DATABASE_URL}&x-migrations-table=le
 
 `gateway` برای اتصال به PostgreSQL از `DATABASE_URL` استفاده می‌کند؛ در compose با host `postgres` تنظیم شده و در `.env.example` نمونه‌ای برای اجرای لوکال روی `localhost` قرار دارد. اگر اتصال یا Ping در startup برقرار نشود، `gateway` با پیام خطای روشن خارج می‌شود. اجرای migration مربوط به `gateway` پیش از بالا آمدن آن لازم است، چون seed کاربر ادمین به جدول `gateway.users` نیاز دارد.
 
+### ۵) داده نمونه (Demo seed)
+
+برای پر کردن استک با چند حساب و سند نمونه (مناسب دمو/رزومه) بعد از بالا آمدن و migrate کردن استک:
+
+```bash
+node scripts/seed-demo.mjs
+```
+
+اسکریپت فقط به Node.js 18+ و `fetch` سراسری نیاز دارد و وابستگی npm ندارد. به‌صورت پیش‌فرض به `http://localhost:18080` وصل می‌شود و با `admin`/`admin123` وارد می‌شود؛ حساب‌ها و اسناد با کد و `Idempotency-Key` ثابت ساخته می‌شوند، بنابراین اجرای دوباره سند یا حساب تکراری نمی‌سازد و replayها را گزارش می‌کند. متغیرهای اختیاری: `MINIERP_API_URL`، `MINIERP_ADMIN_USERNAME`، `MINIERP_ADMIN_PASSWORD` و `MINIERP_SEED_DATE` (پیش‌فرض `2026-12-15`). خروجی فقط شمارش‌ها/شناسه‌ها و شماره اسناد را نشان می‌دهد و هیچ رمز یا توکنی چاپ نمی‌شود.
+
 ## رابط کاربری وب
 
 UI در پوشهٔ `web/` با React 18، TypeScript، Vite و Tailwind CSS ساخته شده و کاملاً راست‌چین و فارسی است (جزئیات تصمیم‌های معماری در ADR `0005-frontend-architecture`). API به‌صورت هم‌مبدأ (same-origin) از طریق proxy فراخوانی می‌شود و `VITE_API_BASE_URL` اختیاری است.
