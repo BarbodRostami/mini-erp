@@ -30,6 +30,29 @@ describe('App routing', () => {
   beforeEach(() => {
     localStorage.clear()
     fetchMock.mockReset()
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/v1/reports/trial-balance') {
+        return mockResponse({
+          body: {
+            rows: [],
+            total_debit_minor: 0,
+            total_credit_minor: 0,
+            currency: 'IRR',
+          },
+        })
+      }
+      if (url.startsWith('/v1/accounts')) {
+        return mockResponse({ body: { items: [] } })
+      }
+      if (url.startsWith('/v1/journals')) {
+        return mockResponse({ body: { items: [] } })
+      }
+      if (url === '/v1/period-locks') {
+        return mockResponse({ body: { items: [] } })
+      }
+      throw new Error(`unexpected request: ${url}`)
+    })
     vi.stubGlobal('fetch', fetchMock)
     window.history.replaceState({}, '', '/')
   })
@@ -55,13 +78,39 @@ describe('App routing', () => {
     expect(screen.queryByRole('heading', { name: 'داشبورد' })).not.toBeInTheDocument()
   })
 
-  it('renders the protected placeholder dashboard inside the shell for authenticated users', async () => {
+  it('renders the protected dashboard inside the shell for authenticated users', async () => {
     setTokens('access-1', 'refresh-1')
-    fetchMock.mockResolvedValueOnce(mockResponse({ body: adminUser }))
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/v1/me') {
+        return mockResponse({ body: adminUser })
+      }
+      if (url === '/v1/reports/trial-balance') {
+        return mockResponse({
+          body: {
+            rows: [],
+            total_debit_minor: 150000,
+            total_credit_minor: 150000,
+            currency: 'IRR',
+          },
+        })
+      }
+      if (url.startsWith('/v1/accounts')) {
+        return mockResponse({ body: { items: [] } })
+      }
+      if (url.startsWith('/v1/journals')) {
+        return mockResponse({ body: { items: [] } })
+      }
+      if (url === '/v1/period-locks') {
+        return mockResponse({ body: { items: [] } })
+      }
+      throw new Error(`unexpected request: ${url}`)
+    })
     renderApp('/')
 
     expect(await screen.findByRole('heading', { name: 'داشبورد' })).toBeInTheDocument()
-    expect(screen.getByText(/خلاصه وضعیت حسابداری/)).toBeInTheDocument()
+    expect(await screen.findByText('متوازن')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'دسترسی سریع' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'ناوبری اصلی' })).toBeInTheDocument()
     expect(screen.getByText('مدیر سامانه')).toBeInTheDocument()
     expect(screen.getByText('مدیر')).toBeInTheDocument()
