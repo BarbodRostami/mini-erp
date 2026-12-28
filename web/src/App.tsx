@@ -1,23 +1,28 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { AuthProvider } from '@/auth/AuthContext'
+import ProtectedRoute from '@/auth/ProtectedRoute'
+import HomePage from '@/pages/HomePage'
+import LoginPage from '@/pages/LoginPage'
+import NotFoundPage from '@/pages/NotFoundPage'
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route element={<ProtectedRoute />}>
+        <Route index element={<HomePage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
+  )
+}
 
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route
-          path="*"
-          element={
-            <main dir="rtl" className="flex min-h-screen items-center justify-center bg-background p-6 text-text">
-              <section className="w-full max-w-md rounded-lg border border-border bg-surface p-8 text-center shadow-sm">
-                <h1 className="text-2xl font-bold">سامانه حسابداری</h1>
-                <p className="mt-3 text-muted">
-                  اسکلت اپ وب آماده است. صفحات واقعی در فازهای بعدی اضافه می‌شوند.
-                </p>
-              </section>
-            </main>
-          }
-        />
-      </Routes>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
     </BrowserRouter>
   )
 }
