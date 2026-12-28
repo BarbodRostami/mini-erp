@@ -149,6 +149,7 @@ Vite روی `http://localhost:5173` بالا می‌آید و مسیرهای `/v
 | `npm run preview` | سرو محلی خروجی build |
 | `npm run typecheck` | بررسی نوع‌ها با `tsc --noEmit` |
 | `npm test` | اجرای تست‌های Vitest |
+| `npm run e2e` | اجرای تست‌های E2E با Playwright روی UI واقعی |
 
 | متغیر | محل استفاده | پیش‌فرض | توضیح |
 | --- | --- | --- | --- |
@@ -184,6 +185,21 @@ curl -s -X POST http://localhost:3000/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"admin123"}'
 ```
+
+### تست‌های E2E (Playwright)
+
+تست‌های E2E در `web/e2e/` روی UI واقعی و استک Compose اجرا می‌شوند (پیش‌فرض `E2E_BASE_URL=http://localhost:3000`). ابتدا استک را با `docker compose ... up -d --build` بالا بیاورید تا UI و `/healthz` در دسترس باشند، سپس:
+
+```bash
+cd web
+npm ci
+npx playwright install chromium   # در CI با --with-deps نصب می‌شود
+npm run e2e
+# آدرس دیگر:
+E2E_BASE_URL=http://localhost:3000 npm run e2e
+```
+
+تست‌ها با کاربر پیش‌فرض dev (`admin`/`admin123` یا مقادیر `E2E_ADMIN_USERNAME` و `E2E_ADMIN_PASSWORD`) وارد می‌شوند، کدها/نام‌های یکتا می‌سازند و حساب‌های فعال ساخته‌شده را در پایان غیرفعال می‌کنند تا اجرای مکرر روی دیتابیس موجود هم تکرارپذیر باشد. مستندات کامل‌تر در issue #84 تکمیل می‌شود.
 
 ### چک‌لیست smoke دستی UI
 
@@ -1082,6 +1098,7 @@ docker compose -f deploy/docker-compose.yml --env-file .env exec -T postgres \
 - اجرای تست‌های integration ledger با PostgreSQL 16: `go test -tags=integration -count=1 ./...` در `services/ledger` با `LEDGER_TEST_DATABASE_URL`
 - اعتبارسنجی compose با `docker compose -f deploy/docker-compose.yml --env-file .env.example config -q`
 - job `web`: `npm ci`، `npm run typecheck`، `npm test` و `npm run build` در پوشهٔ `web/`
+- job `e2e`: بالا آوردن Postgres + migrationها + `ledger`/`gateway`/`web` با Compose، انتظار سلامت `http://localhost:3000/healthz` و اجرای `npm run e2e` (Playwright Chromium) با پاک‌سازی `docker compose ... down -v`
 
 ## نقشه راه
 
