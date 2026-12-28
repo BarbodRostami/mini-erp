@@ -1,5 +1,6 @@
 import type { AccountType } from '@/api/accounts'
 import type { Role } from '@/api/auth'
+import type { JournalSide } from '@/api/journals'
 
 export type { AccountType }
 
@@ -17,10 +18,19 @@ export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   expense: 'هزینه',
 }
 
+export const JOURNAL_SIDE_LABELS: Record<JournalSide, string> = {
+  debit: 'بدهکار',
+  credit: 'بستانکار',
+}
+
 export function roleLabel(role: Role | string): string {
   return ROLE_LABELS[role as Role] ?? role
 }
 
 export function accountTypeLabel(type: AccountType | string): string {
   return ACCOUNT_TYPE_LABELS[type as AccountType] ?? type
+}
+
+export function journalSideLabel(side: JournalSide | string): string {
+  return JOURNAL_SIDE_LABELS[side as JournalSide] ?? side
 }

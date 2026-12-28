@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { formatAmount, formatDate, formatDateTime, formatNumber, toPersianDigits } from '@/lib/format'
+import {
+  currencyLabel,
+  formatAmount,
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  toPersianDigits,
+} from '@/lib/format'
 
 describe('format', () => {
   it('converts Latin digits to Persian digits', () => {
@@ -17,6 +24,13 @@ describe('format', () => {
     expect(formatNumber(-0)).toBe('۰')
     expect(formatNumber(Number.NaN)).toBe('')
     expect(formatNumber(Number.POSITIVE_INFINITY)).toBe('')
+  })
+
+  it('maps currency codes to Persian labels with a raw-code fallback', () => {
+    expect(currencyLabel('IRR')).toBe('ریال')
+    expect(currencyLabel('irr')).toBe('ریال')
+    expect(currencyLabel('USD')).toBe('USD')
+    expect(currencyLabel('')).toBe('')
   })
 
   it('formats amounts in raw API minor units with currency labels', () => {
