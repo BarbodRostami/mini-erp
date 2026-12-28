@@ -27,10 +27,17 @@ export function formatNumber(value: number): string {
   return toPersianDigits(`${sign}${withDecimal}`)
 }
 
+export function currencyLabel(currency: string): string {
+  const code = currency.trim().toUpperCase()
+  if (!code) {
+    return ''
+  }
+  return CURRENCY_LABELS[code] ?? code
+}
+
 export function formatAmount(amountMinor: number, currency: string): string {
   const formatted = formatNumber(amountMinor)
-  const code = currency.trim().toUpperCase()
-  const label = CURRENCY_LABELS[code] ?? code
+  const label = currencyLabel(currency)
   return [formatted, label].filter(Boolean).join(' ')
 }
 
