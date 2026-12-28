@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
 import { listAccounts, type Account } from '@/api/accounts'
 import {
@@ -58,6 +58,9 @@ function generateIdempotencyKey(): string {
 
 function JournalDetailContent({ id }: { id: string }) {
   const { canManageAccounting } = useAuth()
+  const location = useLocation()
+  const locationState = location.state as { idempotent_replay?: boolean } | null
+  const showIdempotentReplay = locationState?.idempotent_replay === true
   const isValidId = UUID_PATTERN.test(id)
 
   const [journal, setJournal] = useState<Journal | null>(null)
@@ -212,6 +215,12 @@ function JournalDetailContent({ id }: { id: string }) {
           بازگشت به فهرست اسناد
         </Link>
       </header>
+
+      {showIdempotentReplay ? (
+        <Alert variant="info">
+          این سند قبلاً با همین درخواست ثبت شده بود؛ سند موجود نمایش داده می‌شود.
+        </Alert>
+      ) : null}
 
       {reversedJournal ? (
         <Alert variant="success">
