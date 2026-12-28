@@ -8,12 +8,15 @@ MiniERP یک monorepo شخصی برای یک Mini ERP است؛ با هدف رز�
 
 ```mermaid
 flowchart LR
-    Client([کلاینت]) -->|HTTP :18080| Gateway[gateway]
+    Browser([مرورگر]) -->|HTTP :3000| Web[web nginx]
+    Web -->|/v1 و /healthz| Gateway[gateway]
+    Client([کلاینت API]) -->|HTTP :18080| Gateway
     Gateway -->|gRPC :18081| Ledger[ledger]
     Gateway --> Postgres[(Postgres :5432)]
     Ledger --> Postgres
 ```
 
+- **web**: UI راست‌چین React که با nginx سرو می‌شود؛ مسیرهای `/v1` و `/healthz` را به gateway proxy می‌کند
 - **gateway**: سرور HTTP با `chi` روی پورت `18080` (احراز هویت، JWT/RBAC، مدیریت کاربران، APIهای حسابداری از طریق gRPC به ledger و `GET /healthz`)
 - **ledger**: سرور gRPC روی پورت `18081` با health check و reflection
 - **Postgres**: دیتابیس روی پورت `5432` (در compose با volume نام‌دار و healthcheck)
@@ -27,7 +30,7 @@ flowchart LR
 - احراز هویت: argon2id برای رمز عبور، JWT با EdDSA (Ed25519)، نشست PostgreSQL و RBAC سه‌نقشه
 - هسته حسابداری: دفتر کل دوطرفه با حساب‌ها، سند تغییرناپذیر، idempotency، قفل دوره و گزارش‌های تراز آزمایشی/دفتر کل حساب
 - Docker / Docker Compose
-- React + TypeScript + Vite (فازهای بعدی، پوشه `web/`)
+- React 18 + TypeScript + Vite + Tailwind CSS در پوشه `web/` و nginx برای سرو تولید
 
 ## ساختار پوشه‌ها
 
@@ -38,12 +41,13 @@ flowchart LR
 - `migrations/ledger/` و `migrations/gateway/`: migrationهای schema هر سرویس
 - `deploy/`: `docker-compose.yml` و تنظیمات استقرار
 - `docs/adr/`: تصمیم‌های معماری (ADR)
-- `web/`: محل UI راست‌چین در فازهای بعدی
+- `web/`: UI راست‌چین React به‌همراه `Dockerfile` و `nginx.conf` برای build و سرو استاتیک
 
 ## پیش‌نیازها
 
 - Go 1.27+ (نسخه‌ها در `go.mod` هر module مشخص شده‌اند؛ برای `gen/go` حداقل Go 1.26)
 - Docker و Docker Compose v2
+- Node.js 22+ و npm (برای توسعه/تست فرانت‌اند؛ در تصویر Docker از `node:22-alpine` استفاده می‌شود)
 - `buf` (نسخه 1.x؛ در CI نسخه 1.76.0 استفاده می‌شود)
 - `make` (اختیاری، برای اهداف migration)
 - برای codegen: `protoc-gen-go` و `protoc-gen-go-grpc`
@@ -61,6 +65,8 @@ docker compose -f deploy/docker-compose.yml --env-file .env up -d postgres
 make migrate-up ENV_FILE=.env   # migrationهای gateway و ledger باید قبل از شروع gateway اجرا شوند
 docker compose -f deploy/docker-compose.yml --env-file .env up --build -d
 curl http://localhost:18080/healthz   # {"status":"ok"}
+# UI در مرورگر: http://localhost:3000  (یا WEB_PORT در .env)
+# proxy از همان origin: curl -I http://localhost:3000/healthz
 ```
 
 بررسی وضعیت و توقف:
@@ -117,6 +123,80 @@ migrate -path migrations/ledger -database "${DATABASE_URL}&x-migrations-table=le
 اگر `DATABASE_URL` شما پارامتر query ندارد، به‌جای `&` از `?` پیش از `x-migrations-table` استفاده کنید.
 
 `gateway` برای اتصال به PostgreSQL از `DATABASE_URL` استفاده می‌کند؛ در compose با host `postgres` تنظیم شده و در `.env.example` نمونه‌ای برای اجرای لوکال روی `localhost` قرار دارد. اگر اتصال یا Ping در startup برقرار نشود، `gateway` با پیام خطای روشن خارج می‌شود. اجرای migration مربوط به `gateway` پیش از بالا آمدن آن لازم است، چون seed کاربر ادمین به جدول `gateway.users` نیاز دارد.
+
+## رابط کاربری وب
+
+UI در پوشهٔ `web/` با React 18، TypeScript، Vite و Tailwind CSS ساخته شده و کاملاً راست‌چین و فارسی است (جزئیات تصمیم‌های معماری در ADR `0005-frontend-architecture`). API به‌صورت هم‌مبدأ (same-origin) از طریق proxy فراخوانی می‌شود و `VITE_API_BASE_URL` اختیاری است.
+
+### اجرای development
+
+پیش‌نیاز: Node.js 22+ و npm و اجرای `gateway` روی پورت `18080` (مثلاً با Compose یا اجرای محلی):
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+Vite روی `http://localhost:5173` بالا می‌آید و مسیرهای `/v1` و `/healthz` را به `http://localhost:18080` proxy می‌کند. برای تغییر مقصد proxy در dev از `VITE_PROXY_TARGET` استفاده کنید. برای تست UI در مقابل استک Compose کافی است پورت `gateway` (`18080`) در دسترس باشد.
+
+### اسکریپت‌ها و متغیرها
+
+| دستور | توضیح |
+| --- | --- |
+| `npm run dev` | سرور توسعه Vite با proxy به gateway |
+| `npm run build` | build تولید در `web/dist` |
+| `npm run preview` | سرو محلی خروجی build |
+| `npm run typecheck` | بررسی نوع‌ها با `tsc --noEmit` |
+| `npm test` | اجرای تست‌های Vitest |
+
+| متغیر | محل استفاده | پیش‌فرض | توضیح |
+| --- | --- | --- | --- |
+| `VITE_PROXY_TARGET` | dev (Vite) | `http://localhost:18080` | مقصد proxy مسیرهای `/v1` و `/healthz` در حالت توسعه |
+| `VITE_API_BASE_URL` | build/runtime کلاینت | خالی (same-origin) | base اختیاری API؛ در حالت عادی خالی بماند |
+| `WEB_PORT` | Compose | `3000` | پورت میزبان برای سرویس `web` |
+
+### صفحات و نقش‌ها
+
+| مسیر | صفحه | دسترسی |
+| --- | --- | --- |
+| `/login` | ورود | عموم |
+| `/` | داشبورد (KPIها، اسناد اخیر، قفل دوره‌ها) | همهٔ نقش‌ها؛ قفل دوره فقط `admin` |
+| `/accounts` | فهرست/ساخت/غیرفعال‌سازی حساب‌ها | مشاهده همه؛ ساخت/غیرفعال‌سازی `admin` و `accountant` |
+| `/accounts/:id/ledger` | دفتر کل حساب | همهٔ نقش‌ها |
+| `/journals` | فهرست اسناد | همه؛ ثبت سند جدید `admin` و `accountant` |
+| `/journals/new` | ثبت سند با سطرهای پویا و `Idempotency-Key` | `admin` و `accountant` |
+| `/journals/:id` | جزئیات سند و برگشت آن | مشاهده همه؛ برگشت `admin` و `accountant` |
+| `/reports/trial-balance` | گزارش تراز آزمایشی | همهٔ نقش‌ها |
+
+نقش `viewer` فقط صفحات خواندنی را می‌بیند و دکمه‌های عملیات برایش پنهان است؛ با این حال مرجع نهایی مجوزها سرور (`gateway`) است و UI فقط تجربهٔ کاربری را ساده می‌کند.
+
+### دسترسی UI در Compose
+
+پس از `docker compose ... up --build -d` (با migrationهای اجراشده)، UI روی `http://localhost:3000` (یا مقدار `WEB_PORT` در `.env`) در دسترس است. سرویس `web` از `web/Dockerfile` (build چندمرحله‌ای با `node:22-alpine` و اجرا با `nginx:alpine`) ساخته می‌شود، پس از healthy شدن `gateway` بالا می‌آید و `/v1` و `/healthz` را با حفظ مسیر به `http://gateway:18080` proxy می‌کند.
+
+بررسی سریع سرو شدن UI و proxy از همان origin (در صورت نبود `curl` از `wget` استفاده کنید):
+
+```bash
+curl -I http://localhost:3000/           # HTML 200
+curl -s http://localhost:3000/healthz    # {"status":"ok"}
+curl -s -X POST http://localhost:3000/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"admin123"}'
+```
+
+### چک‌لیست smoke دستی UI
+
+- [ ] `http://localhost:3000` باز می‌شود و در صورت نبود نشست به `/login` هدایت می‌شود.
+- [ ] ورود با کاربر ادمین (مقدار `GATEWAY_ADMIN_USERNAME` / `GATEWAY_ADMIN_PASSWORD`) موفق است و نام/نقش کاربر در هدر دیده می‌شود.
+- [ ] داشبورد KPIها، اسناد اخیر و بخش قفل دوره‌ها را نشان می‌دهد و قفل کردن یک دوره برای `admin` کار می‌کند.
+- [ ] صفحهٔ حساب‌ها فهرست را نشان می‌دهد و ساخت/غیرفعال‌سازی حساب برای `admin`/`accountant` کار می‌کند؛ دفتر کل حساب باز می‌شود.
+- [ ] ثبت سند جدید با سطرهای بدهکار/بستانکار متوازن انجام می‌شود و با `Idempotency-Key` ثابت، ارسال دوباره سند تکراری نمی‌سازد.
+- [ ] فهرست و جزئیات سند نمایش داده می‌شود و برگشت سند برای `admin`/`accountant` کار می‌کند.
+- [ ] گزارش تراز آزمایشی نمایش داده می‌شود و تاریخ‌ها جلالی و ارقام فارسی هستند.
+- [ ] با نقش `viewer` دکمه‌های ساخت/ثبت/برگشت/قفل دوره پنهان هستند.
+- [ ] خروج از حساب کاربر را به `/login` برمی‌گرداند و مسیر محافظت‌شده پس از خروج قابل دسترسی نیست.
+- [ ] رفرش صفحه روی یک مسیر داخلی (مثلاً `/journals`) خطای 404 نمی‌دهد (SPA fallback).
 
 ## احراز هویت و کنترل دسترسی
 
@@ -1001,6 +1081,7 @@ docker compose -f deploy/docker-compose.yml --env-file .env exec -T postgres \
 - `go vet ./...`، `go test ./...` و `go build ./...` برای `services/gateway`، `services/ledger` و `gen/go`
 - اجرای تست‌های integration ledger با PostgreSQL 16: `go test -tags=integration -count=1 ./...` در `services/ledger` با `LEDGER_TEST_DATABASE_URL`
 - اعتبارسنجی compose با `docker compose -f deploy/docker-compose.yml --env-file .env.example config -q`
+- job `web`: `npm ci`، `npm run typecheck`، `npm test` و `npm run build` در پوشهٔ `web/`
 
 ## نقشه راه
 
@@ -1008,5 +1089,5 @@ docker compose -f deploy/docker-compose.yml --env-file .env exec -T postgres \
 - **فاز ۲ (انجام‌شده):** احراز هویت و مجوزها: ورود، refresh با چرخش، logout، تغییر رمز، نشست PostgreSQL، JWT EdDSA، هش argon2id، RBAC سه‌نقشه و مدیریت کاربران توسط ادمین (ADR `0002-auth-and-access`)
 - **فاز ۳ (انجام‌شده):** هسته حسابداری در ledger: حساب‌ها، اسناد دوطرفه تغییرناپذیر، برگشت سند، idempotency، قفل دوره، گزارش‌های تراز آزمایشی و دفتر کل حساب همراه با تست‌های integration (ADR `0003-ledger-core`)
 - **فاز ۴ (انجام‌شده):** سناریوی بین‌سرویسی gateway ↔ ledger روی gRPC: APIهای HTTP حساب‌ها، اسناد، برگشت، قفل دوره و گزارش‌ها، نگاشت خطای ledger به `xerror`، انتقال actor با `x-actor-id` و `Idempotency-Key` (ADR `0004-gateway-ledger-integration`)
-- **فاز ۵:** UI راست‌چین React در `web/`
-- **فاز ۶:** تست‌های تکمیلی و مستندات
+- **فاز ۵ (انجام‌شده):** UI راست‌چین React در `web/` شامل ورود/احراز هویت، سیستم طراحی RTL، صفحات حساب‌ها، اسناد (فهرست/جزئیات/ثبت/برگشت)، گزارش‌ها و داشبورد، به‌همراه سرو در Compose با nginx (ADR `0005-frontend-architecture`)
+- **فاز ۶:** تست‌های تکمیلی (از جمله E2E) و مستندات
