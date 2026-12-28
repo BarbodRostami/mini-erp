@@ -94,4 +94,16 @@ describe('App routing', () => {
     expect(await screen.findByRole('heading', { name: 'داشبورد' })).toBeInTheDocument()
     expect(screen.queryByLabelText('نام کاربری')).not.toBeInTheDocument()
   })
+
+  it('renders the accounts page on /accounts for authenticated users', async () => {
+    setTokens('access-1', 'refresh-1')
+    fetchMock
+      .mockResolvedValueOnce(mockResponse({ body: adminUser }))
+      .mockResolvedValueOnce(mockResponse({ body: { items: [] } }))
+    renderApp('/accounts')
+
+    expect(await screen.findByRole('heading', { name: 'حساب‌ها' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'ناوبری اصلی' })).toBeInTheDocument()
+    expect(await screen.findByText('حسابی یافت نشد')).toBeInTheDocument()
+  })
 })

@@ -1,6 +1,7 @@
+import type { AccountType } from '@/api/accounts'
 import type { Role } from '@/api/auth'
 
-export type AccountType = 'asset' | 'liability' | 'equity' | 'income' | 'expense'
+export type { AccountType }
 
 export const ROLE_LABELS: Record<Role, string> = {
   admin: 'مدیر',
