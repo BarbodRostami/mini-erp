@@ -5,23 +5,23 @@
 :root {
   color-scheme: dark;
 
-  /* Base color tokens (inspired by Barbod's OpenCode token dashboard) */
-  --color-background: #080d1c;
-  --color-surface: #0f1830;
-  --color-surface-muted: #17233f;
-  --color-sidebar: rgba(8, 13, 28, 0.78);
-  --color-text: #e9eefb;
-  --color-text-muted: #93a1be;
-  --color-text-faint: #7d8cab;
-  --color-border: rgba(148, 163, 184, 0.16);
-  --color-border-strong: #64748b;
+  /* Base color tokens (navy glass design refined with behinmed ERP slate/teal tones) */
+  --color-background: #0a1218;
+  --color-surface: #121c23;
+  --color-surface-muted: #19242c;
+  --color-sidebar: rgba(10, 18, 24, 0.82);
+  --color-text: #e9f0f4;
+  --color-text-muted: #95a7b0;
+  --color-text-faint: #7b8f99;
+  --color-border: rgba(125, 160, 170, 0.22);
+  --color-border-strong: #5e737f;
 
-  /* Brand tokens: electric blue → violet gradient with glassy blue accents */
-  --color-primary: #2563eb;
-  --color-primary-strong: #1d4ed8;
-  --color-primary-soft: rgba(96, 165, 250, 0.16);
-  --color-primary-contrast: #ffffff;
-  --color-link: #60a5fa;
+  /* Brand tokens: behinmed-style cyan primary + teal link accent */
+  --color-primary: #28c8d0;
+  --color-primary-strong: #1fb4bc;
+  --color-primary-soft: rgba(40, 200, 208, 0.14);
+  --color-primary-contrast: #04171c;
+  --color-link: #5eead4;
 
   /* Status tokens (dark glass pills) */
   --color-danger: #fda4af;
@@ -35,9 +35,9 @@
   --color-warning: #fbbf24;
   --color-warning-soft: rgba(251, 191, 36, 0.12);
   --color-warning-border: rgba(251, 191, 36, 0.28);
-  --color-info: #93c5fd;
-  --color-info-soft: rgba(96, 165, 250, 0.13);
-  --color-info-border: rgba(96, 165, 250, 0.28);
+  --color-info: #7fe9ee;
+  --color-info-soft: rgba(40, 200, 208, 0.13);
+  --color-info-border: rgba(40, 200, 208, 0.28);
 
   /* Elevation tokens */
   --shadow-card: 0 20px 45px -32px rgba(0, 0, 0, 0.9);
@@ -69,15 +69,15 @@
     min-height: 100vh;
     background-color: var(--color-background);
     background-image:
-      radial-gradient(900px 520px at 88% -8%, rgba(96, 165, 250, 0.17), transparent 62%),
-      radial-gradient(820px 480px at 6% 8%, rgba(45, 212, 191, 0.1), transparent 62%),
-      radial-gradient(760px 520px at 50% 108%, rgba(167, 139, 250, 0.11), transparent 62%);
+      radial-gradient(900px 520px at 88% -8%, rgba(96, 165, 250, 0.14), transparent 62%),
+      radial-gradient(820px 480px at 6% 8%, rgba(40, 200, 208, 0.12), transparent 62%),
+      radial-gradient(760px 520px at 50% 108%, rgba(167, 139, 250, 0.1), transparent 62%);
     background-attachment: fixed;
   }
 
   ::selection {
-    background-color: rgba(96, 165, 250, 0.3);
-    color: #eaf1ff;
+    background-color: rgba(40, 200, 208, 0.28);
+    color: #eafdff;
   }
 }
 
@@ -97,7 +97,7 @@
 
 /* Glass card used by the Card primitive */
 .app-card {
-  background: linear-gradient(180deg, rgba(23, 32, 57, 0.82), rgba(13, 20, 39, 0.86));
+  background: linear-gradient(180deg, rgba(22, 32, 39, 0.86), rgba(14, 21, 27, 0.9));
   box-shadow: 0 20px 45px -32px rgba(0, 0, 0, 0.9);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
@@ -107,9 +107,9 @@
 .hero-card {
   position: relative;
   overflow: hidden;
-  border-color: rgba(96, 165, 250, 0.32);
-  background: linear-gradient(135deg, rgba(37, 99, 235, 0.2), rgba(15, 23, 42, 0.86) 46%, rgba(18, 28, 52, 0.86));
-  box-shadow: 0 26px 60px -36px rgba(37, 99, 235, 0.6);
+  border-color: rgba(40, 200, 208, 0.3);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.16), rgba(16, 25, 32, 0.88) 46%, rgba(18, 28, 35, 0.88));
+  box-shadow: 0 26px 60px -36px rgba(40, 200, 208, 0.32);
 }
 
 .hero-card::before {
@@ -117,7 +117,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(520px 240px at 100% 0%, rgba(96, 165, 250, 0.18), transparent 65%);
+  background: radial-gradient(520px 240px at 100% 0%, rgba(40, 200, 208, 0.15), transparent 65%);
 }
 
 .hero-card > * {
@@ -138,12 +138,12 @@
   right: 0;
   left: 0;
   height: 2px;
-  background: var(--kpi-accent, #60a5fa);
+  background: var(--kpi-accent, #28c8d0);
   opacity: 0.85;
 }
 
 .kpi-blue {
-  --kpi-accent: #60a5fa;
+  --kpi-accent: #28c8d0;
 }
 
 .kpi-green {
@@ -169,14 +169,14 @@
   color: #ffffff;
 }
 
-/* Primary action with blue → violet glow */
+/* Primary action: behinmed-style cyan with dark ink text and glow */
 .btn-glow {
-  background-image: linear-gradient(135deg, #2563eb, #7c3aed);
-  box-shadow: 0 10px 26px -12px rgba(59, 130, 246, 0.65);
+  background-image: linear-gradient(135deg, #31d3da, #23bcc4);
+  box-shadow: 0 10px 26px -12px rgba(40, 200, 208, 0.55);
 }
 
 .btn-glow:hover {
-  filter: brightness(1.08);
+  filter: brightness(1.07);
 }
 
 /* Danger action keeps a solid accessible red */
@@ -191,9 +191,9 @@
 
 /* Login card */
 .login-card {
-  border: 1px solid rgba(96, 165, 250, 0.32);
-  background: linear-gradient(135deg, rgba(37, 99, 235, 0.2), rgba(15, 23, 42, 0.86) 46%, rgba(18, 28, 52, 0.86));
-  box-shadow: 0 26px 60px -36px rgba(37, 99, 235, 0.6);
+  border: 1px solid rgba(40, 200, 208, 0.28);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.16), rgba(16, 25, 32, 0.88) 46%, rgba(18, 28, 35, 0.88));
+  box-shadow: 0 26px 60px -36px rgba(40, 200, 208, 0.32);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }

@@ -85,14 +85,21 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
                   onClick={() => setMobileMenuOpen(false)}
                   className={({ isActive }) =>
                     cn(
-                      'block rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                      'flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                       isActive
-                        ? 'bg-primary text-primary-contrast shadow-[0_8px_22px_-10px_rgba(59,130,246,0.9)]'
+                        ? 'nav-item-active bg-primary-soft text-link shadow-[inset_0_0_0_1px_rgba(40,200,208,0.28)]'
                         : 'text-muted hover:bg-surface-muted hover:text-text',
                     )
                   }
                 >
-                  {item.label}
+                  {({ isActive }) => (
+                    <>
+                      {isActive ? (
+                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />
+                      ) : null}
+                      {item.label}
+                    </>
+                  )}
                 </NavLink>
               </li>
             ))}
