@@ -3,38 +3,45 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
-  /* Base color tokens */
-  --color-background: #f4f8fd;
-  --color-surface: #ffffff;
-  --color-surface-muted: #edf3fb;
-  --color-text: #0b1f3a;
-  --color-text-muted: #4a5d75;
-  --color-border: #d5e0ee;
-  --color-border-strong: #7d90a9;
+  /* Base color tokens (inspired by Barbod's OpenCode token dashboard) */
+  --color-background: #080d1c;
+  --color-surface: #0f1830;
+  --color-surface-muted: #17233f;
+  --color-sidebar: rgba(8, 13, 28, 0.78);
+  --color-text: #e9eefb;
+  --color-text-muted: #93a1be;
+  --color-text-faint: #7d8cab;
+  --color-border: rgba(148, 163, 184, 0.16);
+  --color-border-strong: #64748b;
 
-  /* Brand tokens: azure blue (Xero / Zoho Books / Wave inspired) */
-  --color-primary: #0b63d6;
-  --color-primary-strong: #084a9e;
-  --color-primary-soft: #e6f0fd;
+  /* Brand tokens: electric blue → violet gradient with glassy blue accents */
+  --color-primary: #2563eb;
+  --color-primary-strong: #1d4ed8;
+  --color-primary-soft: rgba(96, 165, 250, 0.16);
   --color-primary-contrast: #ffffff;
+  --color-link: #60a5fa;
 
-  /* Status color tokens */
-  --color-danger: #b91c1c;
-  --color-danger-strong: #991b1b;
+  /* Status tokens (dark glass pills) */
+  --color-danger: #fda4af;
+  --color-danger-strong: #b91c1c;
   --color-danger-contrast: #ffffff;
-  --color-danger-soft: #fef2f2;
-  --color-success: #166534;
-  --color-success-soft: #ecfdf3;
-  --color-warning: #92400e;
-  --color-warning-soft: #fffbeb;
-  --color-info: #0369a1;
-  --color-info-soft: #f0f9ff;
+  --color-danger-soft: rgba(251, 113, 133, 0.12);
+  --color-danger-border: rgba(251, 113, 133, 0.3);
+  --color-success: #6ee7b7;
+  --color-success-soft: rgba(52, 211, 153, 0.13);
+  --color-success-border: rgba(52, 211, 153, 0.3);
+  --color-warning: #fbbf24;
+  --color-warning-soft: rgba(251, 191, 36, 0.12);
+  --color-warning-border: rgba(251, 191, 36, 0.28);
+  --color-info: #93c5fd;
+  --color-info-soft: rgba(96, 165, 250, 0.13);
+  --color-info-border: rgba(96, 165, 250, 0.28);
 
   /* Elevation tokens */
-  --shadow-card: 0 1px 2px rgba(11, 31, 58, 0.04), 0 8px 20px -10px rgba(11, 31, 58, 0.12);
-  --shadow-pop: 0 24px 60px -16px rgba(11, 31, 58, 0.4);
+  --shadow-card: 0 20px 45px -32px rgba(0, 0, 0, 0.9);
+  --shadow-pop: 0 24px 60px -16px rgba(0, 0, 0, 0.85);
 
   /* Spacing tokens */
   --space-1: 0.25rem;
@@ -47,7 +54,8 @@
 
   /* Shape and Persian font tokens */
   --radius-md: 0.5rem;
-  --radius-lg: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
   --font-fa: "Vazirmatn", "Noto Sans Arabic", "Segoe UI", Tahoma, sans-serif;
 }
 
@@ -57,21 +65,135 @@
   }
 
   body {
-    @apply m-0 bg-background text-text antialiased;
+    @apply m-0 text-text antialiased;
+    min-height: 100vh;
+    background-color: var(--color-background);
+    background-image:
+      radial-gradient(900px 520px at 88% -8%, rgba(96, 165, 250, 0.17), transparent 62%),
+      radial-gradient(820px 480px at 6% 8%, rgba(45, 212, 191, 0.1), transparent 62%),
+      radial-gradient(760px 520px at 50% 108%, rgba(167, 139, 250, 0.11), transparent 62%);
+    background-attachment: fixed;
   }
 
   ::selection {
-    background-color: var(--color-primary-soft);
-    color: var(--color-primary-strong);
+    background-color: rgba(96, 165, 250, 0.3);
+    color: #eaf1ff;
   }
 }
 
-.login-backdrop {
-  background-image:
-    radial-gradient(52rem 28rem at 88% -8%, rgba(14, 165, 233, 0.18), transparent 60%),
-    radial-gradient(44rem 26rem at 6% 104%, rgba(11, 99, 214, 0.16), transparent 55%);
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
 }
 
-.login-panel {
-  background-image: linear-gradient(135deg, #0a4aa8 0%, #0b5fce 100%);
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Glass card used by the Card primitive */
+.app-card {
+  background: linear-gradient(180deg, rgba(23, 32, 57, 0.82), rgba(13, 20, 39, 0.86));
+  box-shadow: 0 20px 45px -32px rgba(0, 0, 0, 0.9);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* Highlighted dashboard card (inspired by the "current session" card) */
+.hero-card {
+  position: relative;
+  overflow: hidden;
+  border-color: rgba(96, 165, 250, 0.32);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.2), rgba(15, 23, 42, 0.86) 46%, rgba(18, 28, 52, 0.86));
+  box-shadow: 0 26px 60px -36px rgba(37, 99, 235, 0.6);
+}
+
+.hero-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(520px 240px at 100% 0%, rgba(96, 165, 250, 0.18), transparent 65%);
+}
+
+.hero-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* KPI cards with a 2px accent bar on top */
+.kpi-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.kpi-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--kpi-accent, #60a5fa);
+  opacity: 0.85;
+}
+
+.kpi-blue {
+  --kpi-accent: #60a5fa;
+}
+
+.kpi-green {
+  --kpi-accent: #34d399;
+}
+
+.kpi-amber {
+  --kpi-accent: #fbbf24;
+}
+
+/* Gradient text for headline numbers */
+.text-gradient {
+  background: linear-gradient(90deg, #dbeafe, #a5b4fc 55%, #5eead4);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Gradient brand mark */
+.brand-mark {
+  background: linear-gradient(135deg, #2563eb, #7c3aed);
+  box-shadow: 0 10px 26px -8px rgba(59, 130, 246, 0.6);
+  color: #ffffff;
+}
+
+/* Primary action with blue → violet glow */
+.btn-glow {
+  background-image: linear-gradient(135deg, #2563eb, #7c3aed);
+  box-shadow: 0 10px 26px -12px rgba(59, 130, 246, 0.65);
+}
+
+.btn-glow:hover {
+  filter: brightness(1.08);
+}
+
+/* Danger action keeps a solid accessible red */
+.btn-danger {
+  background-color: #dc2626;
+  color: #ffffff;
+}
+
+.btn-danger:hover {
+  background-color: #b91c1c;
+}
+
+/* Login card */
+.login-card {
+  border: 1px solid rgba(96, 165, 250, 0.32);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.2), rgba(15, 23, 42, 0.86) 46%, rgba(18, 28, 52, 0.86));
+  box-shadow: 0 26px 60px -36px rgba(37, 99, 235, 0.6);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }

@@ -141,50 +141,48 @@ export default function LoginPage() {
   return (
     <main
       dir="rtl"
-      className="login-backdrop flex min-h-screen items-center justify-center bg-background p-6 text-text"
+      className="flex min-h-screen items-center justify-center p-6 text-text"
     >
-      <section className="w-full max-w-sm overflow-hidden rounded-xl border border-border bg-surface shadow-card">
-        <div className="login-panel px-8 py-7 text-center">
+      <section className="login-card w-full max-w-sm rounded-xl p-8">
+        <div className="mb-6 text-center">
           <span
             aria-hidden="true"
-            className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-primary-contrast text-lg font-extrabold text-primary shadow-sm"
+            className="brand-mark mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl text-xl font-extrabold"
           >
             م
           </span>
-          <h1 className="text-2xl font-bold text-primary-contrast">سامانه حسابداری</h1>
-          <p className="mt-2 text-sm text-primary-contrast">برای ورود، نام کاربری و رمز عبور خود را وارد کنید.</p>
+          <h1 className="text-2xl font-extrabold text-text">سامانه حسابداری</h1>
+          <p className="mt-2 text-sm text-muted">برای ورود، نام کاربری و رمز عبور خود را وارد کنید.</p>
         </div>
-        <div className="p-8">
-          <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-            {formError ? <Alert variant="danger">{formError}</Alert> : null}
-            <Input
-              label="نام کاربری"
-              name="username"
-              autoComplete="username"
-              dir="ltr"
-              value={username}
-              onChange={handleUsernameChange}
-              error={fieldErrors.username}
-              disabled={submitting}
-              required
-            />
-            <Input
-              label="رمز عبور"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              dir="ltr"
-              value={password}
-              onChange={handlePasswordChange}
-              error={fieldErrors.password}
-              disabled={submitting}
-              required
-            />
-            <Button type="submit" loading={submitting} disabled={submitting} className="w-full">
-              ورود
-            </Button>
-          </form>
-        </div>
+        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+          {formError ? <Alert variant="danger">{formError}</Alert> : null}
+          <Input
+            label="نام کاربری"
+            name="username"
+            autoComplete="username"
+            dir="ltr"
+            value={username}
+            onChange={handleUsernameChange}
+            error={fieldErrors.username}
+            disabled={submitting}
+            required
+          />
+          <Input
+            label="رمز عبور"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            dir="ltr"
+            value={password}
+            onChange={handlePasswordChange}
+            error={fieldErrors.password}
+            disabled={submitting}
+            required
+          />
+          <Button type="submit" loading={submitting} disabled={submitting} className="w-full">
+            ورود
+          </Button>
+        </form>
       </section>
     </main>
   )

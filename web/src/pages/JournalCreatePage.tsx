@@ -567,7 +567,7 @@ function JournalCreateForm() {
         </div>
         <Link
           to="/journals"
-          className="text-sm font-medium text-primary underline-offset-2 hover:underline"
+          className="text-sm font-medium text-link underline-offset-2 hover:underline"
         >
           بازگشت به فهرست اسناد
         </Link>

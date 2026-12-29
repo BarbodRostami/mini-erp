@@ -121,7 +121,7 @@ export default function JournalsPage() {
         {canManageAccounting ? (
           <Link
             to="/journals/new"
-            className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-contrast transition-colors hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="inline-flex items-center justify-center gap-2 rounded-md btn-glow bg-primary px-4 py-2 text-sm font-medium text-primary-contrast transition-colors hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             ثبت سند جدید
           </Link>
@@ -217,7 +217,7 @@ export default function JournalsPage() {
                     <TableCell>
                       <Link
                         to={`/journals/${journal.id}`}
-                        className="font-medium tabular-nums text-primary underline-offset-2 hover:underline"
+                        className="font-medium tabular-nums text-link underline-offset-2 hover:underline"
                       >
                         {toPersianDigits(journal.number)}
                       </Link>
@@ -237,7 +237,7 @@ export default function JournalsPage() {
                           <Badge variant="warning">برگشتی</Badge>
                           <Link
                             to={`/journals/${journal.reversal_of_id}`}
-                            className="text-xs font-medium text-primary underline-offset-2 hover:underline"
+                            className="text-xs font-medium text-link underline-offset-2 hover:underline"
                           >
                             سند اصلی
                           </Link>

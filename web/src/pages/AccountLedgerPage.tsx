@@ -155,7 +155,7 @@ function AccountLedgerContent({ id }: { id: string }) {
         </div>
         <Link
           to="/reports/trial-balance"
-          className="text-sm font-medium text-primary underline-offset-2 hover:underline"
+          className="text-sm font-medium text-link underline-offset-2 hover:underline"
         >
           بازگشت به تراز آزمایشی
         </Link>
@@ -307,7 +307,7 @@ function AccountLedgerContent({ id }: { id: string }) {
                             <TableCell>
                               <Link
                                 to={`/journals/${entry.journal_id}`}
-                                className="font-medium tabular-nums text-primary underline-offset-2 hover:underline"
+                                className="font-medium tabular-nums text-link underline-offset-2 hover:underline"
                               >
                                 {toPersianDigits(entry.journal_number)}
                               </Link>

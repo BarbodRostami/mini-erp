@@ -39,10 +39,10 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
   const avatarInitial = displayName.trim().charAt(0) || '؟'
 
   return (
-    <div dir="rtl" className="flex min-h-screen bg-background text-text">
+    <div dir="rtl" className="flex min-h-screen text-text">
       {mobileMenuOpen ? (
         <div
-          className="fixed inset-0 z-30 bg-text opacity-50 lg:hidden"
+          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden"
           aria-hidden="true"
           onClick={() => setMobileMenuOpen(false)}
         />
@@ -50,7 +50,7 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
       <aside
         id="app-sidebar"
         className={cn(
-          'fixed inset-y-0 start-0 z-40 w-64 flex-col border-e border-border bg-surface lg:static lg:z-auto lg:flex',
+          'fixed inset-y-0 start-0 z-40 w-64 flex-col border-e border-border bg-sidebar backdrop-blur-xl lg:static lg:z-auto lg:flex',
           mobileMenuOpen ? 'flex' : 'hidden',
         )}
       >
@@ -58,7 +58,7 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
           <div className="flex items-center gap-2.5">
             <span
               aria-hidden="true"
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-sm font-extrabold text-primary-contrast shadow-sm"
+              className="brand-mark flex h-8 w-8 items-center justify-center rounded-lg text-sm font-extrabold"
             >
               م
             </span>
@@ -85,9 +85,9 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
                   onClick={() => setMobileMenuOpen(false)}
                   className={({ isActive }) =>
                     cn(
-                      'block rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
+                      'block rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                       isActive
-                        ? 'bg-primary text-primary-contrast shadow-sm'
+                        ? 'bg-primary text-primary-contrast shadow-[0_8px_22px_-10px_rgba(59,130,246,0.9)]'
                         : 'text-muted hover:bg-surface-muted hover:text-text',
                     )
                   }
@@ -98,12 +98,12 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
             ))}
           </ul>
         </nav>
-        <div className="border-t border-border px-4 py-3 text-xs text-muted">
+        <div className="border-t border-border px-4 py-3 text-xs text-faint">
           MiniERP · نسخهٔ ۰.۱.۰
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 items-center gap-3 border-b border-border bg-surface px-4">
+        <header className="flex h-16 items-center gap-3 border-b border-border bg-sidebar px-4 backdrop-blur-xl">
           <Button
             variant="ghost"
             size="sm"
@@ -126,7 +126,7 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
               <>
                 <span
                   aria-hidden="true"
-                  className="hidden h-9 w-9 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary sm:flex"
+                  className="hidden h-9 w-9 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-link sm:flex"
                 >
                   {avatarInitial}
                 </span>

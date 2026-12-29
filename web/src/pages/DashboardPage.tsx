@@ -31,7 +31,7 @@ const PERIOD_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
 
 const QUICK_ACTION_BASE =
   'inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background'
-const QUICK_ACTION_PRIMARY = 'bg-primary text-primary-contrast hover:bg-primary-strong'
+const QUICK_ACTION_PRIMARY = 'btn-glow bg-primary text-primary-contrast hover:bg-primary-strong'
 const QUICK_ACTION_SECONDARY =
   'border border-border bg-surface text-text hover:bg-surface-muted'
 
@@ -308,7 +308,7 @@ export default function DashboardPage() {
         <p className="mt-1 text-sm text-muted">نمای کلی وضعیت حسابداری</p>
       </header>
 
-      <Card role="region" aria-labelledby="dashboard-quick-access-title">
+      <Card role="region" aria-labelledby="dashboard-quick-access-title" className="hero-card">
         <CardHeader>
           <CardTitle id="dashboard-quick-access-title">دسترسی سریع</CardTitle>
         </CardHeader>
@@ -334,13 +334,13 @@ export default function DashboardPage() {
       </Card>
 
       <div className="grid gap-4 md:grid-cols-3">
-        <Card role="region" aria-labelledby="dashboard-kpi-trial-balance-title">
+        <Card role="region" aria-labelledby="dashboard-kpi-trial-balance-title" className="kpi-card kpi-blue">
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <CardTitle id="dashboard-kpi-trial-balance-title">تراز آزمایشی</CardTitle>
               <span
                 aria-hidden="true"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-link"
               >
                 <BalanceIcon />
               </span>
@@ -361,13 +361,13 @@ export default function DashboardPage() {
               <div className="flex flex-col gap-3">
                 <div>
                   <p className="text-xs text-muted">جمع بدهکار</p>
-                  <p className="mt-1 text-lg font-semibold tabular-nums text-text">
+                  <p className="text-gradient mt-1 text-lg font-semibold tabular-nums">
                     {formatAmount(trialBalance.total_debit_minor, trialBalance.currency)}
                   </p>
                 </div>
                 <div>
                   <p className="text-xs text-muted">جمع بستانکار</p>
-                  <p className="mt-1 text-lg font-semibold tabular-nums text-text">
+                  <p className="text-gradient mt-1 text-lg font-semibold tabular-nums">
                     {formatAmount(trialBalance.total_credit_minor, trialBalance.currency)}
                   </p>
                 </div>
@@ -382,7 +382,7 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card role="region" aria-labelledby="dashboard-kpi-accounts-title">
+        <Card role="region" aria-labelledby="dashboard-kpi-accounts-title" className="kpi-card kpi-green">
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <CardTitle id="dashboard-kpi-accounts-title">حساب‌های فعال</CardTitle>
@@ -406,14 +406,14 @@ export default function DashboardPage() {
                 onRetry={() => setAccountsReloadKey((key) => key + 1)}
               />
             ) : activeAccountsCount !== null ? (
-              <p className="text-2xl font-bold tabular-nums text-text">
+              <p className="text-gradient text-2xl font-bold tabular-nums">
                 {`${toPersianDigits(activeAccountsCount)} حساب فعال`}
               </p>
             ) : null}
           </CardContent>
         </Card>
 
-        <Card role="region" aria-labelledby="dashboard-kpi-locks-title">
+        <Card role="region" aria-labelledby="dashboard-kpi-locks-title" className="kpi-card kpi-amber">
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <CardTitle id="dashboard-kpi-locks-title">دوره‌های قفل‌شده</CardTitle>
@@ -437,7 +437,7 @@ export default function DashboardPage() {
                 onRetry={() => setLocksReloadKey((key) => key + 1)}
               />
             ) : (
-              <p className="text-2xl font-bold tabular-nums text-text">
+              <p className="text-gradient text-2xl font-bold tabular-nums">
                 {`${toPersianDigits(locks.length)} دوره قفل‌شده`}
               </p>
             )}
@@ -452,7 +452,7 @@ export default function DashboardPage() {
               <CardTitle id="dashboard-recent-journals-title">اسناد اخیر</CardTitle>
               <Link
                 to="/journals"
-                className="text-sm font-medium text-primary underline-offset-2 hover:underline"
+                className="text-sm font-medium text-link underline-offset-2 hover:underline"
               >
                 مشاهده همه
               </Link>
@@ -501,7 +501,7 @@ export default function DashboardPage() {
                       <TableCell>
                         <Link
                           to={`/journals/${journal.id}`}
-                          className="font-medium text-primary underline-offset-2 hover:underline"
+                          className="font-medium text-link underline-offset-2 hover:underline"
                         >
                           جزئیات
                         </Link>

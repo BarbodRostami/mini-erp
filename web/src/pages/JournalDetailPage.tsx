@@ -210,7 +210,7 @@ function JournalDetailContent({ id }: { id: string }) {
         </div>
         <Link
           to="/journals"
-          className="text-sm font-medium text-primary underline-offset-2 hover:underline"
+          className="text-sm font-medium text-link underline-offset-2 hover:underline"
         >
           بازگشت به فهرست اسناد
         </Link>
@@ -312,7 +312,7 @@ function JournalDetailContent({ id }: { id: string }) {
                       </span>
                       <Link
                         to={`/journals/${journal.reversal_of_id}`}
-                        className="font-medium text-primary underline-offset-2 hover:underline"
+                        className="font-medium text-link underline-offset-2 hover:underline"
                       >
                         مشاهده سند اصلی
                       </Link>
