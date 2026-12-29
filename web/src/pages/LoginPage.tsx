@@ -139,10 +139,19 @@ export default function LoginPage() {
   }
 
   return (
-    <main dir="rtl" className="flex min-h-screen items-center justify-center bg-background p-6 text-text">
-      <section className="w-full max-w-sm rounded-lg border border-border bg-surface p-8 shadow-sm">
+    <main
+      dir="rtl"
+      className="flex min-h-screen items-center justify-center p-6 text-text"
+    >
+      <section className="login-card w-full max-w-sm rounded-xl p-8">
         <div className="mb-6 text-center">
-          <h1 className="text-2xl font-bold text-primary">سامانه حسابداری</h1>
+          <span
+            aria-hidden="true"
+            className="brand-mark mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl text-xl font-extrabold"
+          >
+            م
+          </span>
+          <h1 className="text-2xl font-extrabold text-text">سامانه حسابداری</h1>
           <p className="mt-2 text-sm text-muted">برای ورود، نام کاربری و رمز عبور خود را وارد کنید.</p>
         </div>
         <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">

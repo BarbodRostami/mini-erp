@@ -150,12 +150,12 @@ function AccountLedgerContent({ id }: { id: string }) {
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-text">دفتر کل حساب</h1>
+          <h1 className="text-2xl font-bold text-text">دفتر کل حساب</h1>
           <p className="mt-1 text-sm text-muted">مشاهده گردش حساب و مانده‌ها</p>
         </div>
         <Link
           to="/reports/trial-balance"
-          className="text-sm font-medium text-primary underline-offset-2 hover:underline"
+          className="text-sm font-medium text-link underline-offset-2 hover:underline"
         >
           بازگشت به تراز آزمایشی
         </Link>
@@ -307,7 +307,7 @@ function AccountLedgerContent({ id }: { id: string }) {
                             <TableCell>
                               <Link
                                 to={`/journals/${entry.journal_id}`}
-                                className="font-medium tabular-nums text-primary underline-offset-2 hover:underline"
+                                className="font-medium tabular-nums text-link underline-offset-2 hover:underline"
                               >
                                 {toPersianDigits(entry.journal_number)}
                               </Link>

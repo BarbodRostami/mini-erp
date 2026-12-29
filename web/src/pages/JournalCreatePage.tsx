@@ -207,7 +207,7 @@ function JournalCreateAccessDenied() {
   return (
     <div className="flex flex-col gap-4">
       <header>
-        <h1 className="text-xl font-bold text-text">ثبت سند جدید</h1>
+        <h1 className="text-2xl font-bold text-text">ثبت سند جدید</h1>
         <p className="mt-1 text-sm text-muted">ایجاد سند حسابداری دوطرفه با چند سطر</p>
       </header>
       <Alert variant="danger">
@@ -562,12 +562,12 @@ function JournalCreateForm() {
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-text">ثبت سند جدید</h1>
+          <h1 className="text-2xl font-bold text-text">ثبت سند جدید</h1>
           <p className="mt-1 text-sm text-muted">ایجاد سند حسابداری دوطرفه با چند سطر</p>
         </div>
         <Link
           to="/journals"
-          className="text-sm font-medium text-primary underline-offset-2 hover:underline"
+          className="text-sm font-medium text-link underline-offset-2 hover:underline"
         >
           بازگشت به فهرست اسناد
         </Link>

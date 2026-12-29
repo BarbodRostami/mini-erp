@@ -31,7 +31,7 @@ const PERIOD_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
 
 const QUICK_ACTION_BASE =
   'inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background'
-const QUICK_ACTION_PRIMARY = 'bg-primary text-primary-contrast hover:bg-primary-strong'
+const QUICK_ACTION_PRIMARY = 'btn-glow bg-primary text-primary-contrast hover:bg-primary-strong'
 const QUICK_ACTION_SECONDARY =
   'border border-border bg-surface text-text hover:bg-surface-muted'
 
@@ -45,6 +45,57 @@ function describeError(error: unknown, fallback: string): string {
 function normalizePeriodInput(value: string): string | null {
   const normalized = normalizeDigits(value.trim())
   return PERIOD_PATTERN.test(normalized) ? normalized : null
+}
+
+function BalanceIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5"
+      aria-hidden="true"
+    >
+      <path d="M12 3v18M8 21h8M5 7h14M7 7l-2.5 6a3 3 0 0 0 5 0L7 7ZM17 7l-2.5 6a3 3 0 0 0 5 0L17 7Z" />
+    </svg>
+  )
+}
+
+function UsersIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5"
+      aria-hidden="true"
+    >
+      <path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM20 19v-1.5a3.5 3.5 0 0 0-2.6-3.36M15.5 4.2a3.5 3.5 0 0 1 0 6.6" />
+    </svg>
+  )
+}
+
+function LockIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5"
+      aria-hidden="true"
+    >
+      <path d="M7 10V7a5 5 0 0 1 10 0v3M6 10h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z" />
+    </svg>
+  )
 }
 
 interface SectionErrorProps {
@@ -253,11 +304,11 @@ export default function DashboardPage() {
   return (
     <div className="flex flex-col gap-4">
       <header>
-        <h1 className="text-xl font-bold text-text">داشبورد</h1>
+        <h1 className="text-2xl font-bold text-text">داشبورد</h1>
         <p className="mt-1 text-sm text-muted">نمای کلی وضعیت حسابداری</p>
       </header>
 
-      <Card role="region" aria-labelledby="dashboard-quick-access-title">
+      <Card role="region" aria-labelledby="dashboard-quick-access-title" className="hero-card">
         <CardHeader>
           <CardTitle id="dashboard-quick-access-title">دسترسی سریع</CardTitle>
         </CardHeader>
@@ -283,9 +334,17 @@ export default function DashboardPage() {
       </Card>
 
       <div className="grid gap-4 md:grid-cols-3">
-        <Card role="region" aria-labelledby="dashboard-kpi-trial-balance-title">
+        <Card role="region" aria-labelledby="dashboard-kpi-trial-balance-title" className="kpi-card kpi-blue">
           <CardHeader>
-            <CardTitle id="dashboard-kpi-trial-balance-title">تراز آزمایشی</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle id="dashboard-kpi-trial-balance-title">تراز آزمایشی</CardTitle>
+              <span
+                aria-hidden="true"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-link"
+              >
+                <BalanceIcon />
+              </span>
+            </div>
           </CardHeader>
           <CardContent>
             {trialBalanceLoading ? (
@@ -302,13 +361,13 @@ export default function DashboardPage() {
               <div className="flex flex-col gap-3">
                 <div>
                   <p className="text-xs text-muted">جمع بدهکار</p>
-                  <p className="mt-1 text-lg font-semibold tabular-nums text-text">
+                  <p className="text-gradient mt-1 text-lg font-semibold tabular-nums">
                     {formatAmount(trialBalance.total_debit_minor, trialBalance.currency)}
                   </p>
                 </div>
                 <div>
                   <p className="text-xs text-muted">جمع بستانکار</p>
-                  <p className="mt-1 text-lg font-semibold tabular-nums text-text">
+                  <p className="text-gradient mt-1 text-lg font-semibold tabular-nums">
                     {formatAmount(trialBalance.total_credit_minor, trialBalance.currency)}
                   </p>
                 </div>
@@ -323,9 +382,17 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card role="region" aria-labelledby="dashboard-kpi-accounts-title">
+        <Card role="region" aria-labelledby="dashboard-kpi-accounts-title" className="kpi-card kpi-green">
           <CardHeader>
-            <CardTitle id="dashboard-kpi-accounts-title">حساب‌های فعال</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle id="dashboard-kpi-accounts-title">حساب‌های فعال</CardTitle>
+              <span
+                aria-hidden="true"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success-soft text-success"
+              >
+                <UsersIcon />
+              </span>
+            </div>
           </CardHeader>
           <CardContent>
             {accountsLoading ? (
@@ -339,16 +406,24 @@ export default function DashboardPage() {
                 onRetry={() => setAccountsReloadKey((key) => key + 1)}
               />
             ) : activeAccountsCount !== null ? (
-              <p className="text-2xl font-bold tabular-nums text-text">
+              <p className="text-gradient text-2xl font-bold tabular-nums">
                 {`${toPersianDigits(activeAccountsCount)} حساب فعال`}
               </p>
             ) : null}
           </CardContent>
         </Card>
 
-        <Card role="region" aria-labelledby="dashboard-kpi-locks-title">
+        <Card role="region" aria-labelledby="dashboard-kpi-locks-title" className="kpi-card kpi-amber">
           <CardHeader>
-            <CardTitle id="dashboard-kpi-locks-title">دوره‌های قفل‌شده</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle id="dashboard-kpi-locks-title">دوره‌های قفل‌شده</CardTitle>
+              <span
+                aria-hidden="true"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning"
+              >
+                <LockIcon />
+              </span>
+            </div>
           </CardHeader>
           <CardContent>
             {locksLoading ? (
@@ -362,7 +437,7 @@ export default function DashboardPage() {
                 onRetry={() => setLocksReloadKey((key) => key + 1)}
               />
             ) : (
-              <p className="text-2xl font-bold tabular-nums text-text">
+              <p className="text-gradient text-2xl font-bold tabular-nums">
                 {`${toPersianDigits(locks.length)} دوره قفل‌شده`}
               </p>
             )}
@@ -377,7 +452,7 @@ export default function DashboardPage() {
               <CardTitle id="dashboard-recent-journals-title">اسناد اخیر</CardTitle>
               <Link
                 to="/journals"
-                className="text-sm font-medium text-primary underline-offset-2 hover:underline"
+                className="text-sm font-medium text-link underline-offset-2 hover:underline"
               >
                 مشاهده همه
               </Link>
@@ -426,7 +501,7 @@ export default function DashboardPage() {
                       <TableCell>
                         <Link
                           to={`/journals/${journal.id}`}
-                          className="font-medium text-primary underline-offset-2 hover:underline"
+                          className="font-medium text-link underline-offset-2 hover:underline"
                         >
                           جزئیات
                         </Link>

@@ -53,7 +53,7 @@ describe('AppShell', () => {
 
     const accountsLink = screen.getByRole('link', { name: 'حساب‌ها' })
     expect(accountsLink).toHaveAttribute('aria-current', 'page')
-    expect(accountsLink).toHaveClass('bg-primary')
+    expect(accountsLink).toHaveClass('nav-item-active')
     expect(screen.getByRole('link', { name: 'داشبورد' })).not.toHaveAttribute('aria-current')
     expect(screen.getByRole('link', { name: 'اسناد' })).not.toHaveAttribute('aria-current')
     expect(screen.getByRole('link', { name: 'تراز آزمایشی' })).not.toHaveAttribute('aria-current')
@@ -63,7 +63,7 @@ describe('AppShell', () => {
     renderShell({ initialPath: '/' })
 
     expect(screen.getByRole('link', { name: 'داشبورد' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('link', { name: 'داشبورد' })).toHaveClass('bg-primary')
+    expect(screen.getByRole('link', { name: 'داشبورد' })).toHaveClass('nav-item-active')
   })
 
   it('calls onLogout when clicking the logout button', () => {

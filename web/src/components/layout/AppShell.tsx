@@ -36,12 +36,13 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
   }, [mobileMenuOpen])
 
   const displayName = user ? user.display_name || user.username : ''
+  const avatarInitial = displayName.trim().charAt(0) || '؟'
 
   return (
-    <div dir="rtl" className="flex min-h-screen bg-background text-text">
+    <div dir="rtl" className="flex min-h-screen text-text">
       {mobileMenuOpen ? (
         <div
-          className="fixed inset-0 z-30 bg-text opacity-50 lg:hidden"
+          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden"
           aria-hidden="true"
           onClick={() => setMobileMenuOpen(false)}
         />
@@ -49,18 +50,26 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
       <aside
         id="app-sidebar"
         className={cn(
-          'fixed inset-y-0 start-0 z-40 w-64 flex-col border-e border-border bg-surface lg:static lg:z-auto lg:flex',
+          'fixed inset-y-0 start-0 z-40 w-64 flex-col border-e border-border bg-sidebar backdrop-blur-xl lg:static lg:z-auto lg:flex',
           mobileMenuOpen ? 'flex' : 'hidden',
         )}
       >
         <div className="flex h-16 items-center justify-between border-b border-border px-4">
-          <span className="text-lg font-bold text-primary">سامانه حسابداری</span>
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="brand-mark flex h-8 w-8 items-center justify-center rounded-lg text-sm font-extrabold"
+            >
+              م
+            </span>
+            <span className="text-lg font-bold text-text">سامانه حسابداری</span>
+          </div>
           {mobileMenuOpen ? (
             <button
               type="button"
               aria-label="بستن منو"
               onClick={() => setMobileMenuOpen(false)}
-              className="rounded-md px-2 py-1 text-muted hover:bg-surface-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
+              className="rounded-md px-2 py-1 text-lg text-muted hover:bg-surface-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
             >
               ×
             </button>
@@ -76,22 +85,32 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
                   onClick={() => setMobileMenuOpen(false)}
                   className={({ isActive }) =>
                     cn(
-                      'block rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                      'flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                       isActive
-                        ? 'bg-primary text-primary-contrast'
+                        ? 'nav-item-active bg-primary-soft text-link shadow-[inset_0_0_0_1px_rgba(40,200,208,0.28)]'
                         : 'text-muted hover:bg-surface-muted hover:text-text',
                     )
                   }
                 >
-                  {item.label}
+                  {({ isActive }) => (
+                    <>
+                      {isActive ? (
+                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />
+                      ) : null}
+                      {item.label}
+                    </>
+                  )}
                 </NavLink>
               </li>
             ))}
           </ul>
         </nav>
+        <div className="border-t border-border px-4 py-3 text-xs text-faint">
+          MiniERP · نسخهٔ ۰.۱.۰
+        </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 items-center gap-3 border-b border-border bg-surface px-4">
+        <header className="flex h-16 items-center gap-3 border-b border-border bg-sidebar px-4 backdrop-blur-xl">
           <Button
             variant="ghost"
             size="sm"
@@ -111,12 +130,20 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
           </Button>
           <div className="ms-auto flex items-center gap-3">
             {user ? (
-              <div className="text-start">
-                <p className="text-sm font-medium text-text">{displayName}</p>
-                <Badge variant="info" className="mt-0.5">
-                  {roleLabel(user.role)}
-                </Badge>
-              </div>
+              <>
+                <span
+                  aria-hidden="true"
+                  className="hidden h-9 w-9 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-link sm:flex"
+                >
+                  {avatarInitial}
+                </span>
+                <div className="text-start">
+                  <p className="text-sm font-medium text-text">{displayName}</p>
+                  <Badge variant="info" className="mt-0.5">
+                    {roleLabel(user.role)}
+                  </Badge>
+                </div>
+              </>
             ) : null}
             <Button
               variant="secondary"

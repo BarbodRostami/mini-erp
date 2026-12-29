@@ -205,12 +205,12 @@ function JournalDetailContent({ id }: { id: string }) {
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-text">جزئیات سند</h1>
+          <h1 className="text-2xl font-bold text-text">جزئیات سند</h1>
           <p className="mt-1 text-sm text-muted">مشاهده سطرهای سند و امکان برگشت آن</p>
         </div>
         <Link
           to="/journals"
-          className="text-sm font-medium text-primary underline-offset-2 hover:underline"
+          className="text-sm font-medium text-link underline-offset-2 hover:underline"
         >
           بازگشت به فهرست اسناد
         </Link>
@@ -312,7 +312,7 @@ function JournalDetailContent({ id }: { id: string }) {
                       </span>
                       <Link
                         to={`/journals/${journal.reversal_of_id}`}
-                        className="font-medium text-primary underline-offset-2 hover:underline"
+                        className="font-medium text-link underline-offset-2 hover:underline"
                       >
                         مشاهده سند اصلی
                       </Link>
