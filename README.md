@@ -291,6 +291,7 @@ UI در پوشهٔ `web/` با React 18، TypeScript، Vite و Tailwind CSS سا
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | گزارش تأیید نهایی نسخهٔ ۰.۱.۰ و چک‌لیست انتشار |
 | [CHANGELOG.md](CHANGELOG.md) | تاریخچهٔ تغییرات نسخهٔ `0.1.0` به تفکیک فازها |
 | [docs/screenshots/](docs/screenshots/) | اسکرین‌شات‌ها و دموی کوتاه README |
+| [LICENSE](LICENSE) | مجوز MIT |
 
 | ADR | موضوع |
 | --- | --- |
@@ -299,3 +300,8 @@ UI در پوشهٔ `web/` با React 18، TypeScript، Vite و Tailwind CSS سا
 | [ADR 0003 — هسته حسابداری ledger](docs/adr/0003-ledger-core.md) | حساب‌ها، invariant دوطرفه، تغییرناپذیری، شماره‌گذاری، idempotency، قفل دوره، گزارش‌ها |
 | [ADR 0004 — یکپارچگی gateway و ledger](docs/adr/0004-gateway-ledger-integration.md) | کلاینت gRPC، نگاشت خطا، actor/audit، ماتریس RBAC، Idempotency-Key |
 | [ADR 0005 — معماری فرانت‌اند وب](docs/adr/0005-frontend-architecture.md) | پشته React، RTL، proxy هم‌مبدأ، توکن و refresh، جلالی، nginx |
+
+<a id="license"></a>
+## مجوز
+
+این پروژه تحت مجوز [MIT](LICENSE) منتشر شده است.
