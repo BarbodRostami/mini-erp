@@ -6,31 +6,19 @@
   color-scheme: light;
 
   /* Base color tokens */
-  --color-background: #f4f6fb;
+  --color-background: #f4f8fd;
   --color-surface: #ffffff;
-  --color-surface-muted: #eef2f8;
-  --color-text: #0f172a;
-  --color-text-muted: #475569;
-  --color-border: #cbd5e1;
-  --color-border-strong: #7c8aa0;
+  --color-surface-muted: #edf3fb;
+  --color-text: #0b1f3a;
+  --color-text-muted: #4a5d75;
+  --color-border: #d5e0ee;
+  --color-border-strong: #7d90a9;
 
-  /* Brand tokens: deep navy + amber accent */
-  --color-primary: #1e3a8a;
-  --color-primary-strong: #172e6e;
-  --color-primary-soft: #e8edf9;
+  /* Brand tokens: azure blue (Xero / Zoho Books / Wave inspired) */
+  --color-primary: #0b63d6;
+  --color-primary-strong: #084a9e;
+  --color-primary-soft: #e6f0fd;
   --color-primary-contrast: #ffffff;
-  --color-accent: #f59e0b;
-  --color-accent-strong: #d97706;
-  --color-accent-soft: #fff7e6;
-  --color-accent-contrast: #111827;
-
-  /* Dark sidebar tokens */
-  --color-sidebar: #0b1633;
-  --color-sidebar-hover: #16264f;
-  --color-sidebar-border: #1e2d55;
-  --color-sidebar-text: #b9c6e4;
-  --color-sidebar-text-strong: #ffffff;
-  --color-sidebar-text-muted: #8494ba;
 
   /* Status color tokens */
   --color-danger: #b91c1c;
@@ -41,12 +29,12 @@
   --color-success-soft: #ecfdf3;
   --color-warning: #92400e;
   --color-warning-soft: #fffbeb;
-  --color-info: #1d4ed8;
-  --color-info-soft: #eff6ff;
+  --color-info: #0369a1;
+  --color-info-soft: #f0f9ff;
 
   /* Elevation tokens */
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 20px -10px rgba(15, 23, 42, 0.12);
-  --shadow-pop: 0 24px 60px -16px rgba(11, 22, 51, 0.45);
+  --shadow-card: 0 1px 2px rgba(11, 31, 58, 0.04), 0 8px 20px -10px rgba(11, 31, 58, 0.12);
+  --shadow-pop: 0 24px 60px -16px rgba(11, 31, 58, 0.4);
 
   /* Spacing tokens */
   --space-1: 0.25rem;
@@ -74,12 +62,16 @@
 
   ::selection {
     background-color: var(--color-primary-soft);
-    color: var(--color-primary);
+    color: var(--color-primary-strong);
   }
 }
 
 .login-backdrop {
   background-image:
-    radial-gradient(60rem 30rem at 85% -10%, rgba(30, 58, 138, 0.18), transparent 60%),
-    radial-gradient(45rem 28rem at 5% 105%, rgba(245, 158, 11, 0.14), transparent 55%);
+    radial-gradient(52rem 28rem at 88% -8%, rgba(14, 165, 233, 0.18), transparent 60%),
+    radial-gradient(44rem 26rem at 6% 104%, rgba(11, 99, 214, 0.16), transparent 55%);
+}
+
+.login-panel {
+  background-image: linear-gradient(135deg, #0a4aa8 0%, #0b5fce 100%);
 }

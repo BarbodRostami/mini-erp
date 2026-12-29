@@ -419,7 +419,7 @@ export default function DashboardPage() {
               <CardTitle id="dashboard-kpi-locks-title">دوره‌های قفل‌شده</CardTitle>
               <span
                 aria-hidden="true"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-warning"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning"
               >
                 <LockIcon />
               </span>

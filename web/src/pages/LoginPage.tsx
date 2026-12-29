@@ -144,15 +144,15 @@ export default function LoginPage() {
       className="login-backdrop flex min-h-screen items-center justify-center bg-background p-6 text-text"
     >
       <section className="w-full max-w-sm overflow-hidden rounded-xl border border-border bg-surface shadow-card">
-        <div className="bg-sidebar px-8 py-7 text-center">
+        <div className="login-panel px-8 py-7 text-center">
           <span
             aria-hidden="true"
-            className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-accent text-lg font-extrabold text-accent-contrast shadow-sm"
+            className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-primary-contrast text-lg font-extrabold text-primary shadow-sm"
           >
             م
           </span>
-          <h1 className="text-2xl font-bold text-sidebar-strong">سامانه حسابداری</h1>
-          <p className="mt-2 text-sm text-sidebar-text">برای ورود، نام کاربری و رمز عبور خود را وارد کنید.</p>
+          <h1 className="text-2xl font-bold text-primary-contrast">سامانه حسابداری</h1>
+          <p className="mt-2 text-sm text-primary-contrast">برای ورود، نام کاربری و رمز عبور خود را وارد کنید.</p>
         </div>
         <div className="p-8">
           <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">

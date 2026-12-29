@@ -50,26 +50,26 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
       <aside
         id="app-sidebar"
         className={cn(
-          'fixed inset-y-0 start-0 z-40 w-64 flex-col border-e border-sidebar-border bg-sidebar lg:static lg:z-auto lg:flex',
+          'fixed inset-y-0 start-0 z-40 w-64 flex-col border-e border-border bg-surface lg:static lg:z-auto lg:flex',
           mobileMenuOpen ? 'flex' : 'hidden',
         )}
       >
-        <div className="flex h-16 items-center justify-between border-b border-sidebar-border px-4">
+        <div className="flex h-16 items-center justify-between border-b border-border px-4">
           <div className="flex items-center gap-2.5">
             <span
               aria-hidden="true"
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-sm font-extrabold text-accent-contrast shadow-sm"
+              className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-sm font-extrabold text-primary-contrast shadow-sm"
             >
               م
             </span>
-            <span className="text-lg font-bold text-sidebar-strong">سامانه حسابداری</span>
+            <span className="text-lg font-bold text-text">سامانه حسابداری</span>
           </div>
           {mobileMenuOpen ? (
             <button
               type="button"
               aria-label="بستن منو"
               onClick={() => setMobileMenuOpen(false)}
-              className="rounded-md px-2 py-1 text-lg text-sidebar-text hover:bg-sidebar-hover hover:text-sidebar-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:hidden"
+              className="rounded-md px-2 py-1 text-lg text-muted hover:bg-surface-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
             >
               ×
             </button>
@@ -85,10 +85,10 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
                   onClick={() => setMobileMenuOpen(false)}
                   className={({ isActive }) =>
                     cn(
-                      'block rounded-md border-s-[3px] px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar',
+                      'block rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface',
                       isActive
-                        ? 'border-accent bg-primary text-primary-contrast shadow-sm'
-                        : 'border-transparent text-sidebar-text hover:bg-sidebar-hover hover:text-sidebar-strong',
+                        ? 'bg-primary text-primary-contrast shadow-sm'
+                        : 'text-muted hover:bg-surface-muted hover:text-text',
                     )
                   }
                 >
@@ -98,7 +98,7 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
             ))}
           </ul>
         </nav>
-        <div className="border-t border-sidebar-border px-4 py-3 text-xs text-sidebar-muted">
+        <div className="border-t border-border px-4 py-3 text-xs text-muted">
           MiniERP · نسخهٔ ۰.۱.۰
         </div>
       </aside>
