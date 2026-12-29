@@ -288,7 +288,7 @@ export default function AccountsPage() {
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-text">حساب‌ها</h1>
+          <h1 className="text-2xl font-bold text-text">حساب‌ها</h1>
           <p className="mt-1 text-sm text-muted">فهرست و مدیریت حساب‌های حسابداری</p>
         </div>
         {canManageAccounting ? <Button onClick={openCreateModal}>حساب جدید</Button> : null}

@@ -36,6 +36,7 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
   }, [mobileMenuOpen])
 
   const displayName = user ? user.display_name || user.username : ''
+  const avatarInitial = displayName.trim().charAt(0) || '؟'
 
   return (
     <div dir="rtl" className="flex min-h-screen bg-background text-text">
@@ -49,18 +50,26 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
       <aside
         id="app-sidebar"
         className={cn(
-          'fixed inset-y-0 start-0 z-40 w-64 flex-col border-e border-border bg-surface lg:static lg:z-auto lg:flex',
+          'fixed inset-y-0 start-0 z-40 w-64 flex-col border-e border-sidebar-border bg-sidebar lg:static lg:z-auto lg:flex',
           mobileMenuOpen ? 'flex' : 'hidden',
         )}
       >
-        <div className="flex h-16 items-center justify-between border-b border-border px-4">
-          <span className="text-lg font-bold text-primary">سامانه حسابداری</span>
+        <div className="flex h-16 items-center justify-between border-b border-sidebar-border px-4">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-sm font-extrabold text-accent-contrast shadow-sm"
+            >
+              م
+            </span>
+            <span className="text-lg font-bold text-sidebar-strong">سامانه حسابداری</span>
+          </div>
           {mobileMenuOpen ? (
             <button
               type="button"
               aria-label="بستن منو"
               onClick={() => setMobileMenuOpen(false)}
-              className="rounded-md px-2 py-1 text-muted hover:bg-surface-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
+              className="rounded-md px-2 py-1 text-lg text-sidebar-text hover:bg-sidebar-hover hover:text-sidebar-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:hidden"
             >
               ×
             </button>
@@ -76,10 +85,10 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
                   onClick={() => setMobileMenuOpen(false)}
                   className={({ isActive }) =>
                     cn(
-                      'block rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                      'block rounded-md border-s-[3px] px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar',
                       isActive
-                        ? 'bg-primary text-primary-contrast'
-                        : 'text-muted hover:bg-surface-muted hover:text-text',
+                        ? 'border-accent bg-primary text-primary-contrast shadow-sm'
+                        : 'border-transparent text-sidebar-text hover:bg-sidebar-hover hover:text-sidebar-strong',
                     )
                   }
                 >
@@ -89,6 +98,9 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
             ))}
           </ul>
         </nav>
+        <div className="border-t border-sidebar-border px-4 py-3 text-xs text-sidebar-muted">
+          MiniERP · نسخهٔ ۰.۱.۰
+        </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-16 items-center gap-3 border-b border-border bg-surface px-4">
@@ -111,12 +123,20 @@ export default function AppShell({ user, onLogout, children }: AppShellProps) {
           </Button>
           <div className="ms-auto flex items-center gap-3">
             {user ? (
-              <div className="text-start">
-                <p className="text-sm font-medium text-text">{displayName}</p>
-                <Badge variant="info" className="mt-0.5">
-                  {roleLabel(user.role)}
-                </Badge>
-              </div>
+              <>
+                <span
+                  aria-hidden="true"
+                  className="hidden h-9 w-9 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary sm:flex"
+                >
+                  {avatarInitial}
+                </span>
+                <div className="text-start">
+                  <p className="text-sm font-medium text-text">{displayName}</p>
+                  <Badge variant="info" className="mt-0.5">
+                    {roleLabel(user.role)}
+                  </Badge>
+                </div>
+              </>
             ) : null}
             <Button
               variant="secondary"

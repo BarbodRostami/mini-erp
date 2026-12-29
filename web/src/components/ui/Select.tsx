@@ -29,7 +29,7 @@ const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(
         aria-invalid={error ? true : undefined}
         aria-describedby={errorId ?? hintId}
         className={cn(
-          'w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-text focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-60',
+          'w-full rounded-md border border-border-strong bg-surface px-3 py-2 text-sm text-text transition-colors focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-60',
           error && 'border-danger focus:border-danger focus-visible:ring-danger',
           className,
         )}

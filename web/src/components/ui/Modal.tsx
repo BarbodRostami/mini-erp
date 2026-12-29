@@ -39,7 +39,7 @@ export default function Modal({ open, onClose, title, children, footer, classNam
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-text opacity-50" aria-hidden="true" onClick={onClose} />
+      <div className="absolute inset-0 bg-text opacity-50 backdrop-blur-sm" aria-hidden="true" onClick={onClose} />
       <div
         ref={panelRef}
         role="dialog"
@@ -47,7 +47,7 @@ export default function Modal({ open, onClose, title, children, footer, classNam
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cn(
-          'relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-surface p-6 shadow-lg focus:outline-none',
+          'relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-border bg-surface p-6 shadow-pop focus:outline-none',
           className,
         )}
       >

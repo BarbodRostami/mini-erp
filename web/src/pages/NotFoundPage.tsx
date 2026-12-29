@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 
 export default function NotFoundPage() {
   return (
-    <section className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-lg border border-border bg-surface p-8 text-center shadow-sm">
+    <section className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-border bg-surface p-8 text-center shadow-card">
       <p aria-hidden="true" className="text-4xl font-bold text-danger">
         ۴۰۴
       </p>

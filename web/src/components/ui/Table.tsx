@@ -15,7 +15,7 @@ export function Table({ className, ...props }: TableHTMLAttributes<HTMLTableElem
 }
 
 export function TableHead({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead className={cn('bg-surface-muted text-start text-xs text-muted', className)} {...props} />
+  return <thead className={cn('bg-surface-muted text-start text-xs font-semibold text-muted', className)} {...props} />
 }
 
 export function TableBody({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
@@ -27,9 +27,9 @@ export function TableRow({ className, ...props }: HTMLAttributes<HTMLTableRowEle
 }
 
 export function TableHeaderCell({ className, ...props }: ThHTMLAttributes<HTMLTableCellElement>) {
-  return <th scope="col" className={cn('px-3 py-2 text-start font-medium', className)} {...props} />
+  return <th scope="col" className={cn('px-3 py-2.5 text-start font-semibold', className)} {...props} />
 }
 
 export function TableCell({ className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn('px-3 py-2 text-start align-top', className)} {...props} />
+  return <td className={cn('px-3 py-2.5 text-start align-top', className)} {...props} />
 }

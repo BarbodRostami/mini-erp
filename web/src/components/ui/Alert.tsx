@@ -20,7 +20,7 @@ export default function Alert({ variant = 'info', title, className, children, ro
   return (
     <div
       role={role ?? (variant === 'danger' ? 'alert' : 'status')}
-      className={cn('rounded-md border-s-4 p-3 text-sm', variantClasses[variant], className)}
+      className={cn('rounded-lg border-s-4 p-3 text-sm', variantClasses[variant], className)}
       {...props}
     >
       {title ? <p className="font-semibold">{title}</p> : null}

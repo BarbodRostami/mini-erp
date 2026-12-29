@@ -115,7 +115,7 @@ export default function JournalsPage() {
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-text">اسناد حسابداری</h1>
+          <h1 className="text-2xl font-bold text-text">اسناد حسابداری</h1>
           <p className="mt-1 text-sm text-muted">فهرست اسناد ثبت‌شده در دفتر کل</p>
         </div>
         {canManageAccounting ? (

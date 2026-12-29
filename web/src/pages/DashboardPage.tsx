@@ -47,6 +47,57 @@ function normalizePeriodInput(value: string): string | null {
   return PERIOD_PATTERN.test(normalized) ? normalized : null
 }
 
+function BalanceIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5"
+      aria-hidden="true"
+    >
+      <path d="M12 3v18M8 21h8M5 7h14M7 7l-2.5 6a3 3 0 0 0 5 0L7 7ZM17 7l-2.5 6a3 3 0 0 0 5 0L17 7Z" />
+    </svg>
+  )
+}
+
+function UsersIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5"
+      aria-hidden="true"
+    >
+      <path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM20 19v-1.5a3.5 3.5 0 0 0-2.6-3.36M15.5 4.2a3.5 3.5 0 0 1 0 6.6" />
+    </svg>
+  )
+}
+
+function LockIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5"
+      aria-hidden="true"
+    >
+      <path d="M7 10V7a5 5 0 0 1 10 0v3M6 10h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z" />
+    </svg>
+  )
+}
+
 interface SectionErrorProps {
   message: string
   onRetry: () => void
@@ -253,7 +304,7 @@ export default function DashboardPage() {
   return (
     <div className="flex flex-col gap-4">
       <header>
-        <h1 className="text-xl font-bold text-text">داشبورد</h1>
+        <h1 className="text-2xl font-bold text-text">داشبورد</h1>
         <p className="mt-1 text-sm text-muted">نمای کلی وضعیت حسابداری</p>
       </header>
 
@@ -285,7 +336,15 @@ export default function DashboardPage() {
       <div className="grid gap-4 md:grid-cols-3">
         <Card role="region" aria-labelledby="dashboard-kpi-trial-balance-title">
           <CardHeader>
-            <CardTitle id="dashboard-kpi-trial-balance-title">تراز آزمایشی</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle id="dashboard-kpi-trial-balance-title">تراز آزمایشی</CardTitle>
+              <span
+                aria-hidden="true"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary"
+              >
+                <BalanceIcon />
+              </span>
+            </div>
           </CardHeader>
           <CardContent>
             {trialBalanceLoading ? (
@@ -325,7 +384,15 @@ export default function DashboardPage() {
 
         <Card role="region" aria-labelledby="dashboard-kpi-accounts-title">
           <CardHeader>
-            <CardTitle id="dashboard-kpi-accounts-title">حساب‌های فعال</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle id="dashboard-kpi-accounts-title">حساب‌های فعال</CardTitle>
+              <span
+                aria-hidden="true"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success-soft text-success"
+              >
+                <UsersIcon />
+              </span>
+            </div>
           </CardHeader>
           <CardContent>
             {accountsLoading ? (
@@ -348,7 +415,15 @@ export default function DashboardPage() {
 
         <Card role="region" aria-labelledby="dashboard-kpi-locks-title">
           <CardHeader>
-            <CardTitle id="dashboard-kpi-locks-title">دوره‌های قفل‌شده</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle id="dashboard-kpi-locks-title">دوره‌های قفل‌شده</CardTitle>
+              <span
+                aria-hidden="true"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-warning"
+              >
+                <LockIcon />
+              </span>
+            </div>
           </CardHeader>
           <CardContent>
             {locksLoading ? (
