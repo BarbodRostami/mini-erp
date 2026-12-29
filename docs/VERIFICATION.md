@@ -177,7 +177,7 @@ node scripts/seed-demo.mjs   # اجرای دوم
 - **Secret:** هر ۱۹۰ فایل tracked (به‌جز `web/package-lock.json`) با الگوهای private key block، GitHub token، AWS access key، OpenAI/Slack/Google API key، JWT literal، مقدار ۳۲ بایتی `GATEWAY_JWT_PRIVATE_KEY` و Bearer literal بلند اسکن شدند: **هیچ موردی یافت نشد**.
 - تنها فایل env در repo، `.env.example` است؛ `.env` واقعی tracked نیست و در `.gitignore` قرار دارد.
 - مقادیر رمز موجود در `.env.example`، `deploy/docker-compose.yml` و تست‌ها صرفاً مقادیر نمونهٔ توسعه/آزمایشی و مستندشده هستند؛ `GATEWAY_JWT_PRIVATE_KEY` به‌صورت پیش‌فرض خالی است و gateway در کاربرد واقعی باید مقدار امن بگیرد.
-- **برند/کد شرکت:** جست‌وجوی tracked فایل‌ها برای `behinmed` / `بهین‌مد` / `erp-mainservice` / `erp-accounting` / `erp-inventory` / `erp-protos` / `erp-ui` بدون نتیجه بود. تنها ارجاع‌های repo به مسیر ماژول `github.com/BarbodRostami/minierp` است.
+- **برند/کد شرکت:** جست‌وجوی tracked فایل‌ها برای نام برند/شرکت و مخازن داخلی سازمانی بدون نتیجه بود. تنها ارجاع‌های repo به مسیر ماژول `github.com/BarbodRostami/minierp` است.
 
 ## ۹) وضعیت CI روی `main`
 

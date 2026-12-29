@@ -5,7 +5,7 @@
 :root {
   color-scheme: dark;
 
-  /* Base color tokens (navy glass design refined with behinmed ERP slate/teal tones) */
+  /* Base color tokens (navy glass design refined with slate/teal tones) */
   --color-background: #0a1218;
   --color-surface: #121c23;
   --color-surface-muted: #19242c;
@@ -16,7 +16,7 @@
   --color-border: rgba(125, 160, 170, 0.22);
   --color-border-strong: #5e737f;
 
-  /* Brand tokens: behinmed-style cyan primary + teal link accent */
+  /* Brand tokens: cyan primary + teal link accent */
   --color-primary: #28c8d0;
   --color-primary-strong: #1fb4bc;
   --color-primary-soft: rgba(40, 200, 208, 0.14);
@@ -169,7 +169,7 @@
   color: #ffffff;
 }
 
-/* Primary action: behinmed-style cyan with dark ink text and glow */
+/* Primary action: cyan with dark ink text and glow */
 .btn-glow {
   background-image: linear-gradient(135deg, #31d3da, #23bcc4);
   box-shadow: 0 10px 26px -12px rgba(40, 200, 208, 0.55);
